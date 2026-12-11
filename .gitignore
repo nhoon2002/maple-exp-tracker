@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+sessions/
+calibrate/
+settings.json
+tracker.log
+.DS_Store

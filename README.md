@@ -1,0 +1,129 @@
+# MapleStory EXP Tracker (macOS)
+
+A small overlay for **MapleStory Classic World on macOS**. It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
+
+It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
+
+- **EXP gained and EXP/min and EXP/hr** over the last 1, 5, 10 and 30 minutes, the last hour, and the whole session.
+- **Time to next level**, based on your last 5 minutes.
+- **Your current EXP out of the EXP needed for this level**, with a progress bar.
+- **A rate graph**: EXP/min every 30 seconds over the last hour.
+- **Level-ups and deaths.** A level-up counts the EXP that finished the old level plus what carried over; a death counts as an EXP loss.
+- **A status dot**: green means it's reading OK, yellow means it ignored a bad reading, red means it can't find the game window.
+
+The overlay sticks to the game window and moves with it. Clicks pass through it to the game, and it only shows while MapleStory is the active app.
+
+## Requirements
+
+- macOS on Apple Silicon or Intel. It was built and tested on macOS 15 (Sequoia) with a Retina display.
+- **Python 3.10+** from Homebrew (`brew install python`). Tesseract is not needed.
+- MapleStory Classic World in **windowed mode**, in a window titled `MapleStory`.
+
+## Settings you must enable
+
+### 1. Screen Recording permission (required)
+
+The tracker takes screenshots of the game window to read the EXP number. Without this permission, macOS hides other apps' windows from it and the overlay never appears.
+
+1. Open **System Settings → Privacy & Security → Screen & System Audio Recording**.
+2. Turn on the app you launch the tracker from:
+   - **From the Dock app**: turn on **Python**, or **EXP Tracker** if that's what's listed. The first launch shows a popup with an **Open System Settings** button that takes you straight there.
+   - **From a terminal**: turn on your terminal app, such as **Terminal**, **iTerm**, **Ghostty** or **cmux**.
+3. Quit the tracker and start it again. macOS only applies the permission after a restart.
+
+> macOS Sequoia sometimes asks again for Screen Recording approval, roughly every month or after a system update. If the overlay disappears or the status dot turns red with "capture failed", check this setting first.
+
+### 2. No other settings are needed
+
+- **Accessibility permission isn't needed.** The tracker never sends key presses or reads your keyboard.
+- **Input Monitoring permission isn't needed.** There are no global hotkeys; the controls are buttons on the overlay.
+
+### 3. Game settings
+
+- Keep the game **windowed**. Fullscreen mode removes the title bar and moves the HUD, which isn't supported yet (see [Troubleshooting](#troubleshooting)).
+- Keep the bottom status bar visible. The tracker reads EXP from it.
+
+## Install
+
+```bash
+git clone git@github.com:nhoon2002/maple-exp-tracker.git ~/dev/maple-exp-tracker
+cd ~/dev/maple-exp-tracker
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+### Optional: Dock app
+
+```bash
+./make_app.sh
+```
+
+This builds `~/Applications/EXP Tracker.app` and adds it to your Dock. The app launches the overlay with no Terminal window. It doesn't show a "running" dot in the Dock, which is normal for overlay apps. Run `./make_app.sh` again if you move this folder.
+
+## Usage
+
+Start it in any one of these ways:
+
+- Click **EXP Tracker** in the Dock (after running `./make_app.sh`).
+- Double-click **`Start EXP Tracker.command`** in Finder. This opens a Terminal window that has to stay open.
+- Run `./run.sh` in a terminal.
+
+Then click into MapleStory and the overlay appears in the top-right corner of the game window. A session starts counting as soon as the first EXP reading comes in.
+
+### Controls
+
+Under the overlay there's a small button bar. It's the only part that takes clicks, and clicking it doesn't take focus away from the game.
+
+| Control | What it does |
+|---|---|
+| **End session** | Stops counting, freezes the overlay on the final numbers and saves a summary. The button then changes to **Start new session**. |
+| **⋯ → Hide / Show stats** | Hides the stats panel. The button bar stays so you can bring it back. |
+| **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
+| **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
+| **⋯ → Set spot label…** | Names the farming spot, such as "Evil Eye IV". It's shown on the overlay and saved with the session. |
+| **⋯ → Restart session (don't save)** | Throws away the current session and starts counting from zero. |
+| **⋯ → Open sessions folder** | Opens `sessions/` in Finder. |
+| **⋯ → Quit EXP Tracker** | Saves the running session (if it gained any EXP), then quits. Ctrl-C in a terminal does the same. |
+
+The same menu is also in the macOS menu bar as **EXP**. On a MacBook with a notch and a crowded menu bar, macOS may hide it, which is why the overlay has its own buttons.
+
+### Saved data (`sessions/`)
+
+- `YYYYMMDD-HHMMSS.csv`: every EXP reading in the session, with its time, EXP, %, what kind of reading it was, EXP gained and the running total.
+- `YYYYMMDD-HHMMSS.json`: the summary written when the session ends. It has the duration, active time, EXP gained, EXP/min and /hr, best 5-minute rate, level-ups, deaths and spot label.
+- `summary.csv`: one row per ended session, for comparing farming spots in a spreadsheet.
+
+The overlay position, opacity and spot label are saved in `settings.json`.
+
+## How it works
+
+| File | What it does |
+|---|---|
+| `capture.py` | Finds the MapleStory window and screenshots only that window, without starting another program. This works even when other windows cover the game. It then crops out the HUD strip. |
+| `ocr.py` | Reads the numbers. The HUD uses a fixed pixel font, so each character is matched exactly against saved samples in `templates.json`. A read takes about 3ms. General text-recognition tools misread this font (for example 58 → 59), so they're only a fallback: if a character has no saved sample yet, macOS's built-in text recognition (Vision) reads it once and the new sample is saved. |
+| `state.py` | Tracks the session. Each reading of EXP and % (shown to 2 decimals) narrows down the exact EXP needed for the level, and a reading that doesn't fit is thrown away as a misread. It also handles level-ups, deaths, big one-off gains such as quest rewards, and idle time: after 60 seconds with no EXP, the session timer pauses, so standing in town doesn't lower your session average. |
+| `tracker.py` | The overlay window, the button bar and menus, the background thread that captures and reads every 2 seconds, and saving sessions. |
+
+Run the tests with:
+
+```bash
+.venv/bin/python -m unittest test_state -v
+```
+
+## Troubleshooting
+
+- **No overlay at all.** Check the Screen Recording permission above, then make sure MapleStory is the active app (click into it). The overlay hides while another app is in front.
+- **Red dot: "MapleStory window not found".** The game isn't running, or its window title isn't `MapleStory`. The names to look for are at the top of `capture.py`.
+- **The numbers look wrong.** Run `./run.sh --calibrate`. It saves what the tracker sees to `calibrate/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture.py` (`CROP`) may need adjusting.
+- **Slow first read of a new digit.** This is expected: the first time a digit appears that has no saved sample yet, the fallback text recognition reads it (about 0.5s) and saves the sample.
+
+## Is this allowed?
+
+The tracker only **takes screenshots of the game window and reads the EXP number shown on screen**, the same thing OBS or Discord screen-share do. It doesn't:
+
+- read or change the game's memory
+- inject code into the game
+- change game files
+- look at network traffic
+- send any key presses or clicks to the game
+
+That said, Nexon's terms of service ban unauthorized third-party software in broad terms, and only Nexon decides how they enforce that. Use it at your own risk.
