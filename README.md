@@ -5,6 +5,7 @@ A small overlay for **MapleStory Classic World on macOS**. It sits on top of the
 It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
 
 - **EXP gained and EXP/min and EXP/hr** over the last 1, 5, 10 and 30 minutes, the last hour, and the whole session.
+- **A session timer** in the top-right corner. It starts when you press **Start session** and freezes when you end it. It shows "idle" while you're not gaining EXP.
 - **Time to next level**, based on your last 5 minutes.
 - **Your current EXP out of the EXP needed for this level**, with a progress bar.
 - **A rate graph**: EXP/min every 30 seconds over the last hour.

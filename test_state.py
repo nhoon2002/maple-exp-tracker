@@ -187,6 +187,24 @@ class TestEndSession(unittest.TestCase):
             self.assertEqual(tr.state.total, 100)  # counting starts from the first read after Start
             self.assertEqual(len([f for f in os.listdir(d) if f.endswith(".csv")]), 1)
 
+    def test_session_timer(self):
+        import tempfile, time
+        from unittest import mock
+        import tracker
+        with tempfile.TemporaryDirectory() as d:
+            tracker.SESSIONS_DIR = d
+            tr = tracker.Tracker(2)
+            self.assertIsNone(tr.elapsed())                      # no timer before Start
+            with mock.patch.object(tracker.time, "time", return_value=1000.0):
+                tr.start_session()
+            with mock.patch.object(tracker.time, "time", return_value=1754.0):
+                self.assertEqual(tr.elapsed(), 754.0)             # counting up
+                tr.end_session()
+            with mock.patch.object(tracker.time, "time", return_value=9999.0):
+                self.assertEqual(tr.elapsed(), 754.0)             # frozen after End
+            self.assertEqual(tracker.fmt_clock(754), "12:34")
+            self.assertEqual(tracker.fmt_clock(3723), "1:02:03")
+
 
 class TestOCR(unittest.TestCase):
     SCRATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "hud_60480_18.65.png")

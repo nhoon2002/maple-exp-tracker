@@ -89,6 +89,14 @@ def fmt_short(n):
     return f"{n:,.0f}"
 
 
+def fmt_clock(sec):
+    """Stopwatch style: 4:07, 12:34, 1:02:03."""
+    sec = int(sec)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
 def fmt_dur(sec):
     if sec is None:
         return "—"
@@ -139,6 +147,7 @@ class Tracker:
         # "End session") the HUD is still read so the overlay can show current EXP, but nothing
         # is counted or logged.
         self.running = False
+        self.started_at = None       # when Start session was pressed (session timer)
         self.ended_at = None         # when the last session ended (overlay shows its frozen stats)
         self.preview = None          # (exp, pct) latest reading while not running
         self.last_summary = None
@@ -160,6 +169,7 @@ class Tracker:
         with self.lock:
             self.state.reset()
             self._last_bytes = None  # take the first reading right away
+            self.started_at = time.time()
             self.ended_at = None
             self.last_summary = None
             self._new_csv()
@@ -173,7 +183,7 @@ class Tracker:
         else:
             with self.lock:
                 self.state.reset()
-                self.ended_at = None
+                self.started_at = self.ended_at = None
 
     @property
     def active(self):
@@ -217,6 +227,12 @@ class Tracker:
         if self._csv:
             self._csv.close()
         self._csv = self._csv_writer = None
+
+    def elapsed(self):
+        """Seconds since Start session (frozen at End session), or None if no session."""
+        if self.started_at is None:
+            return None
+        return (time.time() if self.running else (self.ended_at or time.time())) - self.started_at
 
     def end_if_active(self):
         if self.active and self.state.total != 0:
@@ -346,15 +362,23 @@ class OverlayView(NSView):
         # status dot + title
         (STATUS_COLORS.get(tr.status, C_DIM) if running else C_DIM).set()
         NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(pad, y + 5, 8, 8)).fill()
-        draw_text("EXP TRACKER", pad + 14, y, _attrs(11, C_ACCENT, 0.6, mono=False))
-        if ended:
-            draw_text("SESSION ENDED", W - pad, y + 1, _attrs(10, _rgb(255, 120, 100), 0.6, mono=False), right=True)
-        elif not_started:
+        title = (tr.spot or "EXP TRACKER")[:20]
+        draw_text(title, pad + 14, y, _attrs(11, C_ACCENT, 0.6, mono=False))
+        elapsed = tr.elapsed()
+        if not_started:
             draw_text("NOT STARTED", W - pad, y + 1, _attrs(10, C_DIM, 0.6, mono=False), right=True)
         else:
-            right = tr.spot or ("idle — paused" if idle else "")
-            if right:
-                draw_text(right[:22], W - pad, y + 1, _attrs(10, C_DIM), right=True)
+            # session timer: counts up while running, frozen once ended
+            clock = fmt_clock(elapsed or 0)
+            if ended:
+                draw_text(clock, W - pad, y, _attrs(12, _rgb(255, 120, 100), 0.6), right=True)
+                cw = NSString.stringWithString_(clock).sizeWithAttributes_(_attrs(12, C_TEXT, 0.6)).width
+                draw_text("ENDED", W - pad - cw - 6, y + 2, _attrs(9, _rgb(255, 120, 100), 0.6, mono=False), right=True)
+            else:
+                draw_text(clock, W - pad, y, _attrs(12, C_TEXT, 0.6), right=True)
+                if idle:
+                    cw = NSString.stringWithString_(clock).sizeWithAttributes_(_attrs(12, C_TEXT, 0.6)).width
+                    draw_text("idle", W - pad - cw - 6, y + 2, _attrs(9, C_DIM, mono=False), right=True)
         y += 18
 
         # level progress
