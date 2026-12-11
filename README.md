@@ -67,7 +67,9 @@ Start it in any one of these ways:
 - Double-click **`Start EXP Tracker.command`** in Finder. This opens a Terminal window that has to stay open.
 - Run `./run.sh` in a terminal.
 
-Then click into MapleStory and the overlay appears in the top-right corner of the game window. A session starts counting as soon as the first EXP reading comes in.
+Then click into MapleStory and the overlay appears in the top-right corner of the game window.
+
+**Nothing is counted until you press Start session.** Before that, the overlay shows **NOT STARTED** with your current EXP and level progress, but it doesn't count or log anything. This means opening the tracker before you get to your farming spot won't skew your rates.
 
 ### Controls
 
@@ -75,18 +77,21 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 
 | Control | What it does |
 |---|---|
-| **End session** | Stops counting, freezes the overlay on the final numbers and saves a summary. The button then changes to **Start new session**. |
+| **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. |
+| **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **SESSION ENDED**) and saves a summary. The button then goes back to **Start session**. |
 | **⋯ → Hide / Show stats** | Hides the stats panel. The button bar stays so you can bring it back. |
 | **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
 | **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
 | **⋯ → Set spot label…** | Names the farming spot, such as "Evil Eye IV". It's shown on the overlay and saved with the session. |
-| **⋯ → Restart session (don't save)** | Throws away the current session and starts counting from zero. |
+| **⋯ → Restart session (don't save)** | While a session is running, it throws the session away and starts counting again from zero. Otherwise it clears the frozen stats from the last session. |
 | **⋯ → Open sessions folder** | Opens `sessions/` in Finder. |
-| **⋯ → Quit EXP Tracker** | Saves the running session (if it gained any EXP), then quits. Ctrl-C in a terminal does the same. |
+| **⋯ → Quit EXP Tracker** | Saves the running session (if there is one and it gained any EXP), then quits. Ctrl-C in a terminal does the same. |
 
 The same menu is also in the macOS menu bar as **EXP**. On a MacBook with a notch and a crowded menu bar, macOS may hide it, which is why the overlay has its own buttons.
 
 ### Saved data (`sessions/`)
+
+Files are only written while a session is running.
 
 - `YYYYMMDD-HHMMSS.csv`: every EXP reading in the session, with its time, EXP, %, what kind of reading it was, EXP gained and the running total.
 - `YYYYMMDD-HHMMSS.json`: the summary written when the session ends. It has the duration, active time, EXP gained, EXP/min and /hr, best 5-minute rate, level-ups, deaths and spot label.

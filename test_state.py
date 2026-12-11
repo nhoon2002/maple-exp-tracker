@@ -134,6 +134,7 @@ class TestEndSession(unittest.TestCase):
             tracker.SESSIONS_DIR = d
             tr = tracker.Tracker(2)
             tr.spot = "Evil Eye IV"
+            tr.start_session()
             for i, e in enumerate(range(10_000, 11_000, 100)):
                 tr.state.update(i * 2, e, pct_of(e))
             s = tr.end_session()
@@ -145,9 +146,46 @@ class TestEndSession(unittest.TestCase):
             with open(os.path.join(d, "summary.csv")) as f:
                 self.assertEqual(len(f.read().strip().splitlines()), 2)
             self.assertIs(tr.end_session(), s)  # ending twice doesn't save twice
-            tr.reset()
+            tr.start_session()
             self.assertTrue(tr.active)
             self.assertEqual(tr.state.total, 0)
+
+    def test_no_session_until_started(self):
+        import tempfile
+        from unittest import mock
+        import tracker, ocr
+        reads = iter([(10_000, pct_of(10_000)), (10_100, pct_of(10_100)), (10_200, pct_of(10_200)),
+                      (10_300, pct_of(10_300))])
+
+        def fake_read(img, learn=True):
+            e, p = next(reads)
+            return ocr.ReadResult(e, p, f"{e}[{p}%]")
+
+        class FakeImg:
+            n = 0
+            def tobytes(self):  # differ each call so the "unchanged HUD" skip doesn't kick in
+                FakeImg.n += 1
+                return bytes([FakeImg.n])
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(tracker.capture, "find_window", return_value=(1, {}, True, 123)), \
+                mock.patch.object(tracker.capture, "capture_hud", return_value=FakeImg()), \
+                mock.patch.object(tracker.ocr, "read", side_effect=fake_read):
+            tracker.SESSIONS_DIR = d
+            tr = tracker.Tracker(2)
+            self.assertFalse(tr.running)
+            tr.tick()
+            tr.tick()
+            self.assertEqual(tr.preview, (10_100, pct_of(10_100)))  # overlay still shows live EXP
+            self.assertIsNone(tr.state.exp)                        # ...but nothing is counted
+            self.assertEqual(os.listdir(d), [])                    # ...or logged
+            tr.end_if_active()                                     # quitting saves nothing
+            self.assertEqual(os.listdir(d), [])
+            tr.start_session()
+            tr.tick()
+            tr.tick()
+            self.assertEqual(tr.state.total, 100)  # counting starts from the first read after Start
+            self.assertEqual(len([f for f in os.listdir(d) if f.endswith(".csv")]), 1)
 
 
 class TestOCR(unittest.TestCase):

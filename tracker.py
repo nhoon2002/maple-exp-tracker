@@ -135,9 +135,14 @@ class Tracker:
         self._csv = None
         self._csv_writer = None
         self._stop = threading.Event()
-        self.ended_at = None         # set when the session is ended: stats freeze, counting stops
+        # Sessions only start when the user presses "Start session". Until then (and after
+        # "End session") the HUD is still read so the overlay can show current EXP, but nothing
+        # is counted or logged.
+        self.running = False
+        self.ended_at = None         # when the last session ended (overlay shows its frozen stats)
+        self.preview = None          # (exp, pct) latest reading while not running
         self.last_summary = None
-        self._new_csv()
+        self.csv_path = None
 
     def _new_csv(self):
         os.makedirs(SESSIONS_DIR, exist_ok=True)
@@ -150,27 +155,41 @@ class Tracker:
         self._csv_writer.writerow(["time", "exp", "pct", "kind", "gained", "session_total", "spot"])
         self._csv.flush()
 
-    def reset(self):
-        """Discard the current session (nothing saved) and start counting again."""
+    def start_session(self):
+        """Start a fresh session: counting and logging begin now."""
         with self.lock:
             self.state.reset()
-            self._last_bytes = None
+            self._last_bytes = None  # take the first reading right away
             self.ended_at = None
+            self.last_summary = None
             self._new_csv()
+            self.running = True
+
+    def reset(self):
+        """Discard the running session (nothing saved) and keep counting from zero.
+        When no session is running, this just clears the frozen stats from the last one."""
+        if self.running:
+            self.start_session()
+        else:
+            with self.lock:
+                self.state.reset()
+                self.ended_at = None
 
     @property
     def active(self):
-        return self.ended_at is None
+        return self.running
 
     def end_session(self):
         """Stop counting, freeze the stats and save a summary. Returns the summary dict or None."""
         with self.lock:
-            if self.ended_at is not None:
+            if not self.running:
                 return self.last_summary
+            self.running = False
             self.ended_at = time.time()
             st = self.state
             if st.start_t is None:  # never got a reading: nothing worth saving
                 self.last_summary = None
+                self._close_csv()
                 return None
             summary = st.summary(self.ended_at)
         summary = {
@@ -190,10 +209,14 @@ class Tracker:
             if new:
                 w.writeheader()
             w.writerow(summary)
-        self._csv.close()
-        self._csv = None
+        self._close_csv()
         self.last_summary = summary
         return summary
+
+    def _close_csv(self):
+        if self._csv:
+            self._csv.close()
+        self._csv = self._csv_writer = None
 
     def end_if_active(self):
         if self.active and self.state.total != 0:
@@ -221,8 +244,6 @@ class Tracker:
             self.status, self.status_detail = "nowindow", "MapleStory window not found"
             return
         self.wid, _, onscreen, self.pid = found
-        if not self.active:
-            return  # session ended: keep tracking the window for docking, but stop counting
         hud = capture.capture_hud(self.wid)
         if hud is None:
             self.status, self.status_detail = "nowindow", "capture failed (Screen Recording permission?)"
@@ -238,7 +259,10 @@ class Tracker:
             return
         now = time.time()
         with self.lock:
-            if not self.active:
+            if not self.running:
+                # No session: just show the current EXP, don't count or log anything.
+                self.preview = (r.exp, r.pct)
+                self.status, self.status_detail = "ok", r.text
                 return
             st = self.state.update(now, r.exp, r.pct)
             total = self.state.total
@@ -301,24 +325,32 @@ class OverlayView(NSView):
         C_BG.set()
         bg.fill()
 
-        ended = tr.ended_at is not None
-        now = tr.ended_at or time.time()  # frozen at the end time once the session is ended
+        running = tr.running
+        ended = not running and tr.ended_at is not None
+        not_started = not running and not ended
+        now = time.time() if running else (tr.ended_at or time.time())  # frozen once ended
         with tr.lock:
             st = tr.state
             exp, pct, req = st.exp, st.pct, st.req
             rows = st.window_stats(now)
-            ttl = st.time_to_level(now)
+            ttl = st.time_to_level(now) if running else None
             graph = st.graph(now)
             idle, levelups, losses = st.idle, st.levelups, st.losses
+            if not running and tr.preview:  # live EXP even when no session is counting
+                exp, pct = tr.preview
+                if req is None and pct >= 5:
+                    req = exp * 100.0 / pct
 
         pad = 10
         y = 8
         # status dot + title
-        (C_DIM if ended else STATUS_COLORS.get(tr.status, C_DIM)).set()
+        (STATUS_COLORS.get(tr.status, C_DIM) if running else C_DIM).set()
         NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(pad, y + 5, 8, 8)).fill()
         draw_text("EXP TRACKER", pad + 14, y, _attrs(11, C_ACCENT, 0.6, mono=False))
         if ended:
             draw_text("SESSION ENDED", W - pad, y + 1, _attrs(10, _rgb(255, 120, 100), 0.6, mono=False), right=True)
+        elif not_started:
+            draw_text("NOT STARTED", W - pad, y + 1, _attrs(10, C_DIM, 0.6, mono=False), right=True)
         else:
             right = tr.spot or ("idle — paused" if idle else "")
             if right:
@@ -329,7 +361,7 @@ class OverlayView(NSView):
         if exp is not None:
             line = f"{fmt_int(exp)} / {fmt_int(req) if req else '?'}  ({pct:.2f}%)"
         else:
-            line = tr.status_detail or "waiting for first read…"
+            line = tr.status_detail or "reading EXP…"
         draw_text(line, pad, y, _attrs(11, C_TEXT))
         y += 15
         # progress bar
@@ -392,7 +424,8 @@ class OverlayView(NSView):
             path.stroke()
             draw_text(f"peak {fmt_short(mx)}/min", gx0 + 3, y + 1, _attrs(9, C_DIM))
         else:
-            draw_text("rate graph fills in every 30s", gx0 + 4, y + gh / 2 - 6, _attrs(9, C_DIM, mono=False))
+            hint = "press Start session to begin" if not_started else "rate graph fills in every 30s"
+            draw_text(hint, gx0 + 4, y + gh / 2 - 6, _attrs(9, C_DIM, mono=False))
         y += gh + 4
         foot = f"EXP/min · last {min(60, max(1, len(graph) // 2))} min   ▲{levelups}  ☠{losses}"
         draw_text(foot, pad, y, _attrs(9, C_DIM))
@@ -448,7 +481,7 @@ class Controller(NSObject):
         bar.setAppearance_(NSAppearance.appearanceNamed_("NSAppearanceNameDarkAqua"))
         content = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, PANEL_W, BAR_H))
         more_w = 40
-        self.end_btn = self._button(content, "End session", "endOrStart:", NSMakeRect(0, 0, PANEL_W - more_w - 4, BAR_H))
+        self.end_btn = self._button(content, "Start session", "endOrStart:", NSMakeRect(0, 0, PANEL_W - more_w - 4, BAR_H))
         self.more_btn = self._button(content, "⋯", "showMenu:", NSMakeRect(PANEL_W - more_w, 0, more_w, BAR_H))
         bar.setContentView_(content)
         self.bar = bar
@@ -472,7 +505,7 @@ class Controller(NSObject):
 
     @objc.python_method
     def _sync_titles(self):
-        title = "End session" if self.tracker.active else "Start new session"
+        title = "End session" if self.tracker.running else "Start session"
         self.end_item.setTitle_(title)
         self.end_btn.setTitle_(title)
         self.toggle_item.setTitle_("Show stats" if self.user_hidden else "Hide stats")
@@ -505,7 +538,7 @@ class Controller(NSObject):
         menu.addItem_(op)
         self._item(menu, "Set spot label…", "setSpot:")
         menu.addItem_(NSMenuItem.separatorItem())
-        self.end_item = self._item(menu, "End session", "endOrStart:")
+        self.end_item = self._item(menu, "Start session", "endOrStart:")
         self._item(menu, "Restart session (don't save)", "resetSession:")
         self._item(menu, "Open sessions folder", "openSessions:")
         menu.addItem_(NSMenuItem.separatorItem())
@@ -567,12 +600,12 @@ class Controller(NSObject):
         self._sync_titles()
 
     def endOrStart_(self, sender):
-        if self.tracker.active:
+        if self.tracker.running:
             summary = self.tracker.end_session()
             self._sync_titles()
             self._show_summary(summary)
         else:
-            self.tracker.reset()
+            self.tracker.start_session()
             self._sync_titles()
 
     @objc.python_method
