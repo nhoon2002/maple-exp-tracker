@@ -7,6 +7,8 @@ TITLE = "MapleStory"
 
 # Generous HUD strip containing "EXP 58,130[17.93%]" as fractions of the window image.
 CROP = (0.54, 0.955, 0.70, 0.978)
+# Minimap title ("Dungeon" / "The Cave of Evil Eye IV") in the top-left corner.
+MAP_TITLE_CROP = (0.030, 0.065, 0.140, 0.110)
 
 
 def find_window():
@@ -57,3 +59,13 @@ def capture_hud(wid):
 def capture_full(wid):
     img = capture_window(wid)
     return _cg_to_pil(img) if img is not None else None
+
+
+def capture_map_title(wid):
+    """Return a PIL RGB image of the minimap title (region + map name), or None."""
+    full = capture_full(wid)
+    if full is None:
+        return None
+    W, H = full.size
+    x0, y0, x1, y1 = MAP_TITLE_CROP
+    return full.crop((int(W * x0), int(H * y0), int(W * x1), int(H * y1)))

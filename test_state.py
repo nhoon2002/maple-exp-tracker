@@ -209,6 +209,19 @@ class TestEndSession(unittest.TestCase):
 class TestOCR(unittest.TestCase):
     SCRATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "hud_60480_18.65.png")
 
+    def test_clean_map_name(self):
+        import ocr
+        cases = {
+            "The Burnt Land IIl": "The Burnt Land III",   # real Vision misread
+            "The Cave of Evil Eye lV": "The Cave of Evil Eye IV",
+            "Ant Tunnel |": "Ant Tunnel I",
+            "Sleepywood Dungeon 1": "Sleepywood Dungeon 1",  # plain digits stay digits
+            "Ellinia": "Ellinia",
+            "  Henesys  Hunting Ground ": "Henesys Hunting Ground",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(ocr.clean_map_name(raw), want, raw)
+
     @unittest.skipUnless(os.path.exists(SCRATCH), "no sample HUD capture")
     def test_read_sample(self):
         from PIL import Image

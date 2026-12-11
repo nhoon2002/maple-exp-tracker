@@ -275,6 +275,48 @@ def _learn(glyphs, known, chars):
     return changed
 
 
+def read_map_name(img):
+    """Read the minimap title. Returns the map name (e.g. "The Burnt Land III") or None.
+    The title has two lines: the region ("Warning Street") and the map name."""
+    lines = [l.strip() for l in vision_lines(img.resize((img.width * 2, img.height * 2))) if l.strip()]
+    lines = [l for l in lines if re.search(r"[A-Za-z]{2}", l)]
+    if not lines:
+        return None
+    name = clean_map_name(lines[-1] if len(lines) >= 2 else lines[0])
+    return name if 2 <= len(name) <= 40 else None
+
+
+def clean_map_name(name):
+    """Fix the usual OCR slips in map names: Roman numerals read as l/1/| ("IIl" -> "III")."""
+    name = re.sub(r"\s+", " ", name).strip(" .,:;-")
+    words = name.split(" ")
+    last = words[-1] if words else ""
+    if len(words) > 1 and re.fullmatch(r"[IVXl1|]+", last) and not last.isdigit():
+        words[-1] = re.sub(r"[l1|]", "I", words[-1])
+    return " ".join(words)
+
+
+def vision_lines(pil_img):
+    """Vision OCR, one string per detected line, top to bottom."""
+    import io
+    import Quartz
+    import Vision
+    from Foundation import NSData
+
+    buf = io.BytesIO()
+    pil_img.convert("RGB").save(buf, format="PNG")
+    data = NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue()))
+    src = Quartz.CGImageSourceCreateWithData(data, None)
+    cg = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+    req = Vision.VNRecognizeTextRequest.alloc().init()
+    req.setRecognitionLevel_(0)  # accurate
+    req.setUsesLanguageCorrection_(False)
+    handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg, None)
+    handler.performRequests_error_([req], None)
+    res = sorted(req.results() or [], key=lambda r: -r.boundingBox().origin.y)  # Vision y is bottom-up
+    return [r.topCandidates_(1)[0].string() for r in res]
+
+
 def vision_text(pil_img):
     import Quartz
     import Vision

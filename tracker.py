@@ -61,7 +61,8 @@ SETTINGS_PATH = os.path.join(HERE, "settings.json")
 SESSIONS_DIR = os.path.join(HERE, "sessions")
 
 PANEL_W, PANEL_H = 268, 238
-BAR_H, BAR_GAP = 26, 3
+BAR_H, BAR_GAP = 32, 3
+BAR_MIN_OPACITY = 85  # the button bar never fades below this, so it stays readable on light maps
 OPACITIES = (100, 80, 60, 40, 25)  # overlay opacity choices (%)  # clickable button bar under the (click-through) stats panel
 TITLEBAR = 28  # macOS title bar height (points) included in the window bounds
 ANCHORS = {
@@ -148,6 +149,8 @@ class Tracker:
         # is counted or logged.
         self.running = False
         self.started_at = None       # when Start session was pressed (session timer)
+        self._detect_map = False     # read the map name from the minimap on the next tick
+        self.on_spot_change = None   # callback(name) when the spot label is auto-detected
         self.ended_at = None         # when the last session ended (overlay shows its frozen stats)
         self.preview = None          # (exp, pct) latest reading while not running
         self.last_summary = None
@@ -172,6 +175,7 @@ class Tracker:
             self.started_at = time.time()
             self.ended_at = None
             self.last_summary = None
+            self._detect_map = True  # label the session with the current map
             self._new_csv()
             self.running = True
 
@@ -228,6 +232,18 @@ class Tracker:
             self._csv.close()
         self._csv = self._csv_writer = None
 
+    def detect_spot(self):
+        """Set the spot label from the minimap title. Keeps the old label if it can't be read."""
+        if not self.wid:
+            return None
+        img = capture.capture_map_title(self.wid)
+        name = ocr.read_map_name(img) if img is not None else None
+        if name:
+            self.spot = name
+            if self.on_spot_change:
+                self.on_spot_change(name)
+        return name
+
     def elapsed(self):
         """Seconds since Start session (frozen at End session), or None if no session."""
         if self.started_at is None:
@@ -260,6 +276,9 @@ class Tracker:
             self.status, self.status_detail = "nowindow", "MapleStory window not found"
             return
         self.wid, _, onscreen, self.pid = found
+        if self._detect_map:
+            self._detect_map = False
+            self.detect_spot()
         hud = capture.capture_hud(self.wid)
         if hud is None:
             self.status, self.status_detail = "nowindow", "capture failed (Screen Recording permission?)"
@@ -362,7 +381,9 @@ class OverlayView(NSView):
         # status dot + title
         (STATUS_COLORS.get(tr.status, C_DIM) if running else C_DIM).set()
         NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(pad, y + 5, 8, 8)).fill()
-        title = (tr.spot or "EXP TRACKER")[:20]
+        title = tr.spot or "EXP TRACKER"
+        if len(title) > 22:
+            title = title[:21] + "…"
         draw_text(title, pad + 14, y, _attrs(11, C_ACCENT, 0.6, mono=False))
         elapsed = tr.elapsed()
         if not_started:
@@ -455,6 +476,14 @@ class OverlayView(NSView):
         draw_text(foot, pad, y, _attrs(9, C_DIM))
 
 
+class BarView(NSView):
+    """Solid dark rounded background behind the buttons, so they're visible on any map."""
+
+    def drawRect_(self, rect):
+        _rgb(12, 12, 18, 0.92).set()
+        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(self.bounds(), 8, 8).fill()
+
+
 # ---------------------------------------------------------------- app controller
 class Controller(NSObject):
     def initWithTracker_(self, tracker):
@@ -466,6 +495,7 @@ class Controller(NSObject):
         self.anchor = self.settings.get("anchor", "Top right")
         self.user_hidden = False
         self.tracker.spot = self.settings.get("spot", "")
+        self.tracker.on_spot_change = self._remember_spot
         self._win_cache = None
         self._last_redraw = 0
         return self
@@ -503,26 +533,42 @@ class Controller(NSObject):
         bar.setBecomesKeyOnlyIfNeeded_(True)
         bar.setCollectionBehavior_(panel.collectionBehavior())
         bar.setAppearance_(NSAppearance.appearanceNamed_("NSAppearanceNameDarkAqua"))
-        content = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, PANEL_W, BAR_H))
-        more_w = 40
-        self.end_btn = self._button(content, "Start session", "endOrStart:", NSMakeRect(0, 0, PANEL_W - more_w - 4, BAR_H))
-        self.more_btn = self._button(content, "⋯", "showMenu:", NSMakeRect(PANEL_W - more_w, 0, more_w, BAR_H))
+        content = BarView.alloc().initWithFrame_(NSMakeRect(0, 0, PANEL_W, BAR_H))
+        more_w, inset = 40, 3
+        bh = BAR_H - 2 * inset
+        self.end_btn = self._button(content, "Start session", "endOrStart:",
+                                    NSMakeRect(inset, inset, PANEL_W - more_w - 3 * inset, bh))
+        self.more_btn = self._button(content, "⋯", "showMenu:",
+                                     NSMakeRect(PANEL_W - more_w - inset, inset, more_w, bh))
         bar.setContentView_(content)
         self.bar = bar
 
         self.build_menu()
         self._apply_opacity(int(self.settings.get("opacity", 100)))
+        self._sync_titles()
         NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(0.1, self, "tick:", None, True)
 
     @objc.python_method
     def _button(self, parent, title, action, frame):
+        # Flat, self-coloured buttons: system button tints only show in the active window,
+        # and this overlay is never the active window.
         b = NSButton.alloc().initWithFrame_(frame)
-        b.setTitle_(title)
-        b.setBezelStyle_(NSBezelStyleRounded)
+        b.setBordered_(False)
+        b.setWantsLayer_(True)
+        b.layer().setCornerRadius_(6)
+        self._style_button(b, title, _rgb(70, 70, 82))
         b.setTarget_(self)
         b.setAction_(action)
         parent.addSubview_(b)
         return b
+
+    @objc.python_method
+    def _style_button(self, b, title, color):
+        b.layer().setBackgroundColor_(color.CGColor())
+        attrs = {NSFontAttributeName: NSFont.systemFontOfSize_weight_(12, 0.4),
+                 NSForegroundColorAttributeName: NSColor.whiteColor()}
+        from AppKit import NSAttributedString
+        b.setAttributedTitle_(NSAttributedString.alloc().initWithString_attributes_(title, attrs))
 
     def showMenu_(self, sender):
         self.menu.popUpMenuPositioningItem_atLocation_inView_(None, (0, sender.bounds().size.height + 4), sender)
@@ -531,7 +577,8 @@ class Controller(NSObject):
     def _sync_titles(self):
         title = "End session" if self.tracker.running else "Start session"
         self.end_item.setTitle_(title)
-        self.end_btn.setTitle_(title)
+        # green to start, red to end
+        self._style_button(self.end_btn, title, _rgb(190, 55, 45) if self.tracker.running else _rgb(35, 140, 65))
         self.toggle_item.setTitle_("Show stats" if self.user_hidden else "Hide stats")
         self.view.setNeedsDisplay_(True)
 
@@ -598,9 +645,15 @@ class Controller(NSObject):
     def _apply_opacity(self, pct):
         self.opacity = pct
         self.panel.setAlphaValue_(pct / 100)
-        self.bar.setAlphaValue_(max(pct, 60) / 100)  # keep the buttons usable
+        self.bar.setAlphaValue_(max(pct, BAR_MIN_OPACITY) / 100)  # keep the buttons readable
         for p, it in self.opacity_items.items():
             it.setState_(1 if p == pct else 0)
+
+    @objc.python_method
+    def _remember_spot(self, name):
+        # called from the worker thread: only touches plain Python state + the settings file
+        self.settings["spot"] = name
+        save_settings(self.settings)
 
     def setSpot_(self, sender):
         alert = NSAlert.alloc().init()

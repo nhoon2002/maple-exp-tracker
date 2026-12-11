@@ -78,12 +78,12 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 
 | Control | What it does |
 |---|---|
-| **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. |
+| **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. The spot label is set automatically to the current map, read from the minimap title (e.g. "The Burnt Land III"). |
 | **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **SESSION ENDED**) and saves a summary. The button then goes back to **Start session**. |
 | **⋯ → Hide / Show stats** | Hides the stats panel. The button bar stays so you can bring it back. |
 | **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
 | **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
-| **⋯ → Set spot label…** | Names the farming spot, such as "Evil Eye IV". It's shown on the overlay and saved with the session. |
+| **⋯ → Set spot label…** | Overrides the automatic map name. It's shown on the overlay and saved with the session. The next **Start session** detects the map again. |
 | **⋯ → Restart session (don't save)** | While a session is running, it throws the session away and starts counting again from zero. Otherwise it clears the frozen stats from the last session. |
 | **⋯ → Open sessions folder** | Opens `sessions/` in Finder. |
 | **⋯ → Quit EXP Tracker** | Saves the running session (if there is one and it gained any EXP), then quits. Ctrl-C in a terminal does the same. |
@@ -119,6 +119,7 @@ Run the tests with:
 
 - **No overlay at all.** Check the Screen Recording permission above, then make sure MapleStory is the active app (click into it). The overlay hides while another app is in front.
 - **Red dot: "MapleStory window not found".** The game isn't running, or its window title isn't `MapleStory`. The names to look for are at the top of `capture.py`.
+- **The spot label is wrong or isn't set.** It's read from the minimap title at the top left when you press **Start session**, so keep the minimap open. If it can't be read, the previous label stays. You can always set it by hand with **⋯ → Set spot label…**. The area it reads is `MAP_TITLE_CROP` in `capture.py`.
 - **The numbers look wrong.** Run `./run.sh --calibrate`. It saves what the tracker sees to `calibrate/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture.py` (`CROP`) may need adjusting.
 - **Slow first read of a new digit.** This is expected: the first time a digit appears that has no saved sample yet, the fallback text recognition reads it (about 0.5s) and saves the sample.
 
