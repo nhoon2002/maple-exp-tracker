@@ -1,8 +1,6 @@
 name: Windows build
 on:
   workflow_dispatch:
-  push:
-    branches: [windows-support]  # manual runs only work once this file is on main
 permissions:
   contents: read
 jobs:

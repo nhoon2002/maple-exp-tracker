@@ -1,6 +1,6 @@
 # MapleStory EXP Tracker (macOS and Windows)
 
-A small overlay for **MapleStory Classic World**. On Windows, start at [Windows](#windows); the sections in between are for the Mac. It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
+A small overlay for **MapleStory Classic World**. It runs on macOS and Windows. Setup for Windows is under [Windows](#windows); the setup sections after that are for the Mac. It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
 
 It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
 
@@ -16,7 +16,7 @@ The overlay sticks to the game window and moves with it. Clicks pass through it 
 
 ## Windows
 
-For Windows 10 and 11 on a normal 64-bit (Intel or AMD) PC. You don't need Python. It has been checked against the real game on Windows 11 at 1366x768 and 100% display scaling.
+For Windows 10 and 11 on a normal 64-bit (Intel or AMD) PC. You don't need Python. It has been used with the real game on Windows 11 at 1366x768 and 100% display scaling. Other resolutions and scaling haven't been tried.
 
 ### Install
 
@@ -29,7 +29,7 @@ To update, replace the folder with the new one. Your sessions and settings are k
 
 ### What's different from the Mac
 
-- **Spot labels are typed by hand** with **⋯ → Set spot label…**. The label stays until you change it.
+- **The map name isn't detected.** Starting a session doesn't set the spot label on Windows. Type it with **⋯ → Set spot label…** before you start; it stays until you change it.
 - **The same menu is on the tray icon**, next to the clock.
 - **The EXP numbers have to be visible.** If another window covers them, reading pauses, and EXP earned meanwhile is added at the next reading. To keep reading while they're covered, quit the tracker, then right-click `EXP Tracker.exe` and choose **Run as administrator**. MapleStory runs as administrator, and Windows only lets other administrator programs capture its window. Reading always pauses while the game is minimised.
 
@@ -111,12 +111,12 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 
 | Control | What it does |
 |---|---|
-| **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. The spot label is set automatically to the current map, read from the minimap title (e.g. "The Burnt Land III"). |
+| **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. On the Mac, the spot label is set automatically to the current map, read from the minimap title (e.g. "The Burnt Land III"). |
 | **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **SESSION ENDED**) and saves a summary. The button then goes back to **Start session**. |
 | **⋯ → Hide / Show stats** | Hides the stats panel. The button bar stays so you can bring it back. |
 | **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
 | **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
-| **⋯ → Set spot label…** | Overrides the automatic map name. It's shown on the overlay and saved with the session. The next **Start session** detects the map again. |
+| **⋯ → Set spot label…** | Sets the label by hand. It's shown on the overlay and saved with the session. On the Mac it overrides the automatic map name, and the next **Start session** detects the map again. |
 | **⋯ → Restart session (don't save)** | While a session is running, it throws the session away and starts counting again from zero. Otherwise it clears the frozen stats from the last session. |
 | **⋯ → Open sessions folder** | Opens `sessions/` in Finder. |
 | **⋯ → Quit EXP Tracker** | Saves the running session (if there is one and it gained any EXP), then quits. Ctrl-C in a terminal does the same. |
@@ -157,7 +157,7 @@ Run the tests with:
 
 - **No overlay at all.** Check the Screen Recording permission above, then make sure MapleStory is the active app (click into it). The overlay hides while another app is in front.
 - **Red dot: "MapleStory window not found".** The game isn't running, or its window title isn't `MapleStory`. The names to look for are at the top of `capture_mac.py`.
-- **The spot label is wrong or isn't set.** It's read from the minimap title at the top left when you press **Start session**, so keep the minimap open. If it can't be read, the previous label stays. You can always set it by hand with **⋯ → Set spot label…**. The area it reads is `MAP_TITLE_CROP` in `capture_mac.py`.
+- **The spot label is wrong or isn't set (Mac).** It's read from the minimap title at the top left when you press **Start session**, so keep the minimap open. If it can't be read, the previous label stays. You can always set it by hand with **⋯ → Set spot label…**. The area it reads is `MAP_TITLE_CROP` in `capture_mac.py`.
 - **The numbers look wrong.** Run `./run.sh --calibrate`. It saves what the tracker sees to `calibrate/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture_mac.py` (`CROP`) may need adjusting.
 - **Slow first read of a new digit.** This is expected: the first time a digit appears that has no saved sample yet, the fallback text recognition reads it (about 0.5s) and saves the sample.
 
