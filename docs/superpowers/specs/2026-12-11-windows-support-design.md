@@ -30,9 +30,9 @@ Builder's calls unless marked as the owner's.
 `session.py`, which imports nothing platform-specific. The session tests patch names inside `tracker`, so they
 move to `session` too. `tracker.py` stays the Mac overlay. `state.py` is unchanged.
 
-**Capture.** `capture.py` keeps the crop areas and loads a Mac or Windows backend. On Windows, try `PrintWindow`
-first: it is built in, grabs one image on demand and should draw no border. Use the heavier `windows-capture`
-package only if the PC check shows `PrintWindow` returns a black image.
+**Capture.** `capture.py` loads a Mac or Windows backend. The PC check showed that the game runs as administrator,
+so `PrintWindow` only works if the tracker does too. Windows therefore tries `PrintWindow`, then reads the EXP strip
+off the screen if no other window covers it. Administrator is optional, never required.
 
 **Coordinates.** The Mac crop areas are fractions of an image that includes the title bar. Windows gets its own,
 measured from the game's client area (no title bar or borders). The app declares itself DPI-aware before any

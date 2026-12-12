@@ -1,6 +1,6 @@
-# MapleStory EXP Tracker (macOS)
+# MapleStory EXP Tracker (macOS and Windows)
 
-A small overlay for **MapleStory Classic World on macOS**. It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
+A small overlay for **MapleStory Classic World**. On Windows, start at [Windows](#windows); the sections in between are for the Mac. It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
 
 It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
 
@@ -13,6 +13,39 @@ It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 sec
 - **A status dot**: green means it's reading OK, yellow means it ignored a bad reading, red means it can't find the game window.
 
 The overlay sticks to the game window and moves with it. Clicks pass through it to the game, and it only shows while MapleStory is the active app.
+
+## Windows
+
+For Windows 10 and 11 on a normal 64-bit (Intel or AMD) PC. You don't need Python. It has been checked against the real game on Windows 11 at 1366x768 and 100% display scaling.
+
+### Install
+
+1. Get the **EXP Tracker** zip, then right-click it and choose **Extract All**. Don't run it from inside the zip.
+2. Open MapleStory in **windowed mode**.
+3. Run **EXP Tracker.exe**. It isn't signed, so Windows may say "Windows protected your PC": choose **More info → Run anyway**.
+4. Click into the game. The overlay appears at the top right.
+
+To update, replace the folder with the new one. Your sessions and settings are kept, because they are saved separately in `%LOCALAPPDATA%\EXP Tracker` (or use **⋯ → Open sessions folder**).
+
+### What's different from the Mac
+
+- **Spot labels are typed by hand** with **⋯ → Set spot label…**. The label stays until you change it.
+- **The same menu is on the tray icon**, next to the clock.
+- **The EXP numbers have to be visible.** If another window covers them, reading pauses, and EXP earned meanwhile is added at the next reading. To keep reading while they're covered, right-click `EXP Tracker.exe` and choose **Run as administrator**. MapleStory runs as administrator, and Windows only lets other administrator programs capture its window. Reading always pauses while the game is minimised.
+
+### If something's wrong
+
+- **No overlay:** click into the game. If it still doesn't appear, check the tray icon is there and that the game isn't minimised.
+- **"can't see the game's EXP bar":** something is covering the EXP numbers, or the game is minimised.
+- **Wrong or missing numbers:** this can happen at display scaling such as 125% or 150%. Quit the tracker, open a terminal in its folder and run `& ".\EXP Tracker.exe" --calibrate`. It saves `EXP Tracker Check.zip` to your Desktop, with screenshots of the game (including chat and character names) and what was read.
+
+### Sharing it
+
+Send friends the zip, and point them to [Is this allowed?](#is-this-allowed) first.
+
+### Building it
+
+GitHub builds it: **Actions → Windows build → Run workflow**, then download **EXP Tracker** from the finished run.
 
 ## Requirements
 
@@ -104,23 +137,28 @@ The overlay position, opacity and spot label are saved in `settings.json`.
 
 | File | What it does |
 |---|---|
-| `capture.py` | Finds the MapleStory window and screenshots only that window, without starting another program. This works even when other windows cover the game. It then crops out the HUD strip. |
+| `capture.py` | Loads `capture_mac.py` or `capture_win.py`. |
+| `capture_mac.py` | Finds the MapleStory window and screenshots only that window, without starting another program. This works even when other windows cover the game. It then crops out the HUD strip. |
 | `ocr.py` | Reads the numbers. The HUD uses a fixed pixel font, so each character is matched exactly against saved samples in `templates.json`. A read takes about 3ms. General text-recognition tools misread this font (for example 58 → 59), so they're only a fallback: if a character has no saved sample yet, macOS's built-in text recognition (Vision) reads it once and the new sample is saved. |
 | `state.py` | Tracks the session. Each reading of EXP and % (shown to 2 decimals) narrows down the exact EXP needed for the level, and a reading that doesn't fit is thrown away as a misread. It also handles level-ups, deaths, big one-off gains such as quest rewards, and idle time: after 60 seconds with no EXP, the session timer pauses, so standing in town doesn't lower your session average. |
-| `tracker.py` | The overlay window, the button bar and menus, the background thread that captures and reads every 2 seconds, and saving sessions. |
+| `capture_win.py` | The same for Windows. It asks Windows for the game window's picture, and reads the EXP strip off the screen if that's refused. |
+| `session.py` | Shared by both overlays: the background thread that captures and reads every 2 seconds, saving sessions, and settings. |
+| `tracker.py` | The Mac overlay window, button bar and menus. |
+| `tracker_win.py` | The Windows overlay window, button bar, menus and tray icon. |
+| `win_check.py` | What `--calibrate` runs on Windows. |
 
 Run the tests with:
 
 ```bash
-.venv/bin/python -m unittest test_state -v
+.venv/bin/python -m unittest test_state test_windows -v
 ```
 
 ## Troubleshooting
 
 - **No overlay at all.** Check the Screen Recording permission above, then make sure MapleStory is the active app (click into it). The overlay hides while another app is in front.
-- **Red dot: "MapleStory window not found".** The game isn't running, or its window title isn't `MapleStory`. The names to look for are at the top of `capture.py`.
-- **The spot label is wrong or isn't set.** It's read from the minimap title at the top left when you press **Start session**, so keep the minimap open. If it can't be read, the previous label stays. You can always set it by hand with **⋯ → Set spot label…**. The area it reads is `MAP_TITLE_CROP` in `capture.py`.
-- **The numbers look wrong.** Run `./run.sh --calibrate`. It saves what the tracker sees to `calibrate/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture.py` (`CROP`) may need adjusting.
+- **Red dot: "MapleStory window not found".** The game isn't running, or its window title isn't `MapleStory`. The names to look for are at the top of `capture_mac.py`.
+- **The spot label is wrong or isn't set.** It's read from the minimap title at the top left when you press **Start session**, so keep the minimap open. If it can't be read, the previous label stays. You can always set it by hand with **⋯ → Set spot label…**. The area it reads is `MAP_TITLE_CROP` in `capture_mac.py`.
+- **The numbers look wrong.** Run `./run.sh --calibrate`. It saves what the tracker sees to `calibrate/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture_mac.py` (`CROP`) may need adjusting.
 - **Slow first read of a new digit.** This is expected: the first time a digit appears that has no saved sample yet, the fallback text recognition reads it (about 0.5s) and saves the sample.
 
 ## Is this allowed?
