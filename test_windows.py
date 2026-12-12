@@ -1,6 +1,9 @@
 """Tests for the Windows side. Those that need real Windows are skipped elsewhere."""
+import importlib.util
 import os
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -77,6 +80,145 @@ class TestReadingTheGame(unittest.TestCase):
 
     def test_window_capture_works_while_covered(self):
         self.assertEqual(ocr.read(self._hud(game_picture(1366, 768), False), learn=False).exp, 156988)
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+class TestOverlay(unittest.TestCase):
+    """The overlay itself, with the game window faked."""
+
+    def setUp(self):
+        if not ON_WINDOWS:
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        import session
+        import tracker_win
+        self.app = QApplication.instance() or QApplication([])
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.area = {"X": 100, "Y": 50, "Width": 1366, "Height": 768}
+        self.front = 42
+        self.moves = {}
+        for target, name, new in (
+                (session, "SESSIONS_DIR", d.name),
+                (session, "SETTINGS_PATH", os.path.join(d.name, "settings.json")),
+                (capture_win, "client_bounds", lambda wid: self.area),
+                (capture_win, "window_scale", lambda wid: 1.5),
+                (capture_win, "foreground_pid", lambda: self.front),
+                (capture_win, "focus_window", lambda wid: None),
+                (capture_win, "move_on_top", lambda hwnd, x, y: self.moves.update({hwnd: (x, y)}))):
+            p = mock.patch.object(target, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.tracker = session.Tracker(2)
+        self.addCleanup(self.tracker._close_csv)
+        self.tracker.wid, self.tracker.pid = 7, 42
+        self.ctl = tracker_win.Controller(self.tracker)
+        self.ctl.show_summary = lambda summary: None  # a dialog would block the test
+        self.addCleanup(self.ctl.close)
+
+    def _visible(self):
+        return self.ctl.stats.isVisible(), self.ctl.bar.isVisible()
+
+    def test_window_flags(self):
+        from PySide6.QtCore import Qt
+        for win in (self.ctl.stats, self.ctl.bar):
+            for flag in (Qt.WindowDoesNotAcceptFocus, Qt.WindowStaysOnTopHint, Qt.FramelessWindowHint):
+                self.assertTrue(win.windowFlags() & flag, (win, flag))
+        self.assertTrue(self.ctl.stats.windowFlags() & Qt.WindowTransparentForInput)
+        self.assertFalse(self.ctl.bar.windowFlags() & Qt.WindowTransparentForInput)
+
+    def test_shows_only_while_the_game_is_in_front(self):
+        self.tracker.start_session()
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (True, True))
+        self.front = 99                       # another program
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (False, False))
+        self.front = 42
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (True, True))
+        area, self.area = self.area, None     # minimised or closed
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (False, False))
+        self.area = area
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (True, True))
+        self.assertTrue(self.tracker.running)  # the session survives all of it
+
+    def test_position_follows_the_game(self):
+        self.ctl.tick()
+        stats, bar = int(self.ctl.stats.winId()), int(self.ctl.bar.winId())
+        # top right at 150%: 100 + 1366 - (268 + 12) * 1.5, 50 + 48 * 1.5
+        self.assertEqual(self.moves[stats], (1046, 122))
+        self.assertEqual(self.moves[bar], (1046, 122 + (238 + 3) * 1.5))
+        self.area = {**self.area, "X": -1900}
+        self.ctl.tick()
+        self.assertEqual(self.moves[stats], (-954, 122))
+
+    def test_hide_stats_keeps_the_buttons(self):
+        self.ctl.tick()
+        self.ctl.toggle_stats()
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (False, True))
+
+    def test_start_and_end_button(self):
+        button = self.ctl.bar.main_button
+        self.assertEqual(button.text(), "Start session")
+        button.click()
+        self.assertEqual(button.text(), "End session")
+        self.assertTrue(self.tracker.running)
+        button.click()
+        self.assertEqual(button.text(), "Start session")
+        self.assertFalse(self.tracker.running)
+
+    def test_position_and_opacity_are_remembered(self):
+        import session
+        self.ctl.set_anchor("Top center")
+        self.ctl.set_opacity(40)
+        self.assertEqual(session.load_settings(), {"anchor": "Top center", "opacity": 40})
+        self.assertAlmostEqual(self.ctl.stats.windowOpacity(), 0.40, places=1)
+        self.assertAlmostEqual(self.ctl.bar.windowOpacity(), 0.85, places=1)  # buttons stay readable
+
+    def test_bad_saved_opacity(self):
+        import session
+        import tracker_win
+        session.save_settings({"opacity": "lots", "anchor": 5, "spot": None})
+        ctl = tracker_win.Controller(session.Tracker(2))
+        self.addCleanup(ctl.close)
+        self.assertEqual((ctl.opacity, ctl.anchor, ctl.tracker.spot), (100, "Top right", ""))
+
+    def test_draws_every_state(self):
+        shots = {}
+        tr, t0 = self.tracker, time.time() - 900
+        tr.status, tr.preview = "ok", (156_988, 48.42)
+        shots["not_started"] = self.ctl.stats.grab()
+        tr.start_session()
+        tr.spot, tr.started_at = "Ant Tunnel I", t0
+        for i in range(0, 900, 2):
+            exp = 156_988 + i * (5 if i < 400 else 8)
+            tr.state.update(t0 + i, exp, int(exp / 324_221 * 10_000) / 100)
+        shots["running"] = self.ctl.stats.grab()
+        tr.end_session()
+        shots["ended"] = self.ctl.stats.grab()
+        shots["bar"] = self.ctl.bar.grab()
+        out = os.environ.get("SHOTS_DIR")
+        seen = set()
+        for name, pix in shots.items():
+            img = pix.toImage()
+            colours = {img.pixel(x, y) for x in range(0, img.width(), 2) for y in range(0, img.height(), 2)}
+            self.assertGreater(len(colours), 3, name)  # not blank
+            seen.add(bytes(img.constBits()))
+            if out:
+                pix.save(os.path.join(out, name + ".png"))
+        self.assertEqual(len(seen), 4)
+
+
+@unittest.skipUnless(ON_WINDOWS, "needs Windows")
+class TestSingleInstance(unittest.TestCase):
+    def test_second_launch_is_refused(self):
+        from tracker_win import acquire_single_instance
+        self.assertTrue(acquire_single_instance())
+        self.assertFalse(acquire_single_instance())
 
 
 class TestReport(unittest.TestCase):

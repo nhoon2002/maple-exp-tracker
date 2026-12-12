@@ -13,7 +13,8 @@ def make(s):
     m = s * 0.1
     d.rounded_rectangle([m, m, s - m, s - m], radius=s * 0.18, fill=(22, 22, 30, 255))
     try:
-        f = ImageFont.truetype("/System/Library/Fonts/SFNS.ttf", int(s * 0.26))
+        f = ImageFont.truetype("segoeuib.ttf" if sys.platform == "win32" else "/System/Library/Fonts/SFNS.ttf",
+                               int(s * 0.26))
     except OSError:
         f = ImageFont.load_default()
     d.text((s / 2, s * 0.40), "EXP", font=f, fill=(255, 204, 64, 255), anchor="mm")
