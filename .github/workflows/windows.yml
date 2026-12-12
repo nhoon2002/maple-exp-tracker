@@ -17,6 +17,16 @@ jobs:
       - run: pip install -r requirements.txt pyinstaller
       - run: python -m unittest -v test_windows test_state
       - run: pyinstaller --noconfirm --onedir --console --name "EXP Tracker Check" --add-data "templates.json;." win_check.py
+      - name: Run the built exe against a stand-in game window
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList '-c', '"import tkinter as t; r=t.Tk(); r.title(''MapleStory''); r.geometry(''800x600''); r.after(60000, r.destroy); r.mainloop()"'
+          Start-Sleep 3
+          "" | & "dist/EXP Tracker Check/EXP Tracker Check.exe"
+          Expand-Archive "$([Environment]::GetFolderPath('Desktop'))/EXP Tracker Check.zip" check
+          Get-Content check/report.txt
+          if (-not (Select-String -Quiet "overlay visible: True" check/report.txt)) { exit 1 }
+          if (Select-String -Quiet "Traceback" check/report.txt) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: EXP Tracker Check
