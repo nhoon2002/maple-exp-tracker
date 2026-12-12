@@ -1,4 +1,5 @@
-pyobjc-framework-Quartz
-pyobjc-framework-Vision
-pyobjc-framework-Cocoa
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-Vision; sys_platform == "darwin"
+pyobjc-framework-Cocoa; sys_platform == "darwin"
+PySide6-Essentials; sys_platform == "win32"
 pillow
