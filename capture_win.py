@@ -61,6 +61,7 @@ def _api():
     sig(u.ClientToScreen, t.BOOL, t.HWND, ctypes.POINTER(t.POINT))
     sig(u.GetDpiForWindow, t.UINT, t.HWND)
     sig(u.SetProcessDpiAwarenessContext, t.BOOL, t.HANDLE)
+    sig(u.SetWindowPos, t.BOOL, t.HWND, t.HWND, *[ctypes.c_int] * 4, t.UINT)
     sig(u.GetDC, t.HDC, t.HWND)
     sig(u.ReleaseDC, ctypes.c_int, t.HWND, t.HDC)
     sig(u.PrintWindow, t.BOOL, t.HWND, t.HDC, t.UINT)
@@ -146,6 +147,11 @@ def client_bounds(hwnd):
 def window_scale(hwnd):
     """Display scale of the window's monitor: 1.0 at 100%, 1.5 at 150%."""
     return (_api()[0].GetDpiForWindow(hwnd) or 96) / 96
+
+
+def move_on_top(hwnd, x, y):
+    """Move one of our windows to physical pixel (x, y), above everything, without giving it focus."""
+    _api()[0].SetWindowPos(hwnd, ctypes.c_void_p(-1), int(x), int(y), 0, 0, 0x0001 | 0x0010)  # NOSIZE | NOACTIVATE
 
 
 def foreground_pid():

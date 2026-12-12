@@ -5,3 +5,6 @@ calibrate/
 settings.json
 tracker.log
 .DS_Store
+build/
+dist/
+*.spec

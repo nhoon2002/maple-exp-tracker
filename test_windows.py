@@ -40,6 +40,18 @@ class TestBlackFraction(unittest.TestCase):
         self.assertEqual(black_fraction(Image.new("RGB", (4, 4), (9, 99, 9))), 0.0)
 
 
+class TestReport(unittest.TestCase):
+    def test_a_failing_section_keeps_the_rest(self):
+        from win_check import Report
+        r = Report()
+        r.section("first", lambda: r.add("answer: 1"))
+        r.section("broken", lambda: 1 / 0)
+        r.section("last", lambda: r.add("answer: 2"))
+        self.assertIn("answer: 1", r.text())
+        self.assertIn("ZeroDivisionError", r.text())
+        self.assertIn("answer: 2", r.text())
+
+
 @unittest.skipUnless(ON_WINDOWS, "needs Windows")
 class TestRealWindow(unittest.TestCase):
     """Uses a plain window titled "MapleStory" in place of the game."""
@@ -85,6 +97,30 @@ class TestRealWindow(unittest.TestCase):
         self.assertIsNone(self.cw.client_bounds(wid))
         self.assertIsNone(self.cw.capture_hud(wid))
         self.assertIsNone(self.cw.find_window())
+
+    def _check(self):
+        import tempfile
+        import zipfile
+        import win_check
+        with tempfile.TemporaryDirectory() as d:
+            with zipfile.ZipFile(win_check.run_check(d, countdown=0, overlay_seconds=1)) as z:
+                report = z.read("report.txt").decode("utf-8")
+                print(report)  # shows up in the GitHub log
+                return z.namelist(), report
+
+    def test_pc_check(self):
+        names, report = self._check()
+        self.assertIn("printwindow_client.png", names)
+        for line in ("game window:", "display scale:", "game elevated:", "overlay visible: True"):
+            self.assertIn(line, report)
+        self.assertNotIn("open windows:", report)  # private, so only listed when the game isn't found
+
+    def test_pc_check_without_the_game(self):
+        self.root.destroy()
+        self.open = False
+        names, report = self._check()
+        self.assertIn("open windows:", report)
+        self.assertEqual(names, ["report.txt"])
 
 
 if __name__ == "__main__":
