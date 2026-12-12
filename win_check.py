@@ -14,7 +14,7 @@ from PIL import ImageGrab
 import capture_win as cw
 import ocr
 
-ZIP_NAME = "EXP Tracker Check.zip"
+ZIP_NAME = "EXP Tracker RESULTS.zip"
 INTRO = ("Open MapleStory, then click into the game. Screenshots of the game will be saved, "
          "including any chat and character names on screen.")
 

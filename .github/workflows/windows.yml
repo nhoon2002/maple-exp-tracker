@@ -23,7 +23,7 @@ jobs:
           Start-Process python -ArgumentList '-c', '"import tkinter as t; r=t.Tk(); r.title(''MapleStory''); r.geometry(''800x600''); r.after(60000, r.destroy); r.mainloop()"'
           Start-Sleep 3
           "" | & "dist/EXP Tracker Check/EXP Tracker Check.exe"
-          Expand-Archive "$([Environment]::GetFolderPath('Desktop'))/EXP Tracker Check.zip" check
+          Expand-Archive "$([Environment]::GetFolderPath('Desktop'))/EXP Tracker RESULTS.zip" check
           Get-Content check/report.txt
           if (-not (Select-String -Quiet "overlay visible: True" check/report.txt)) { exit 1 }
           if (Select-String -Quiet "Traceback" check/report.txt) { exit 1 }
