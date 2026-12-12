@@ -9,8 +9,6 @@ import time
 import traceback
 import zipfile
 
-from PIL import ImageGrab
-
 import capture_win as cw
 import ocr
 
@@ -74,7 +72,7 @@ def desktop_dir():
 
 
 def grab_screen(b):
-    return ImageGrab.grab((b["X"], b["Y"], b["X"] + b["Width"], b["Y"] + b["Height"]), all_screens=True)
+    return cw.grab_screen((b["X"], b["Y"], b["X"] + b["Width"], b["Y"] + b["Height"]))
 
 
 def run_check(out_dir, countdown=5, overlay_seconds=10):

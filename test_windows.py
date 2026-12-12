@@ -1,10 +1,23 @@
 """Tests for the Windows side. Those that need real Windows are skipped elsewhere."""
+import os
 import sys
 import unittest
+from unittest import mock
 
 from PIL import Image
 
+import capture_win
+import ocr
 from capture_win import black_fraction, pick_game
+
+STRIP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "win_hud_156988_48.42.png")
+
+
+def game_picture(w, h):
+    """A blank game screen with the real EXP strip where the game draws it: fixed size, bottom centre."""
+    img = Image.new("RGB", (w, h), (90, 140, 200))
+    img.paste(Image.open(STRIP), (w // 2 + 54, h - 35))
+    return img
 
 ON_WINDOWS = sys.platform == "win32"
 
@@ -40,6 +53,32 @@ class TestBlackFraction(unittest.TestCase):
         self.assertEqual(black_fraction(Image.new("RGB", (4, 4), (9, 99, 9))), 0.0)
 
 
+class TestReadingTheGame(unittest.TestCase):
+    def test_reads_the_strip_at_any_window_size(self):
+        for size in ((1366, 768), (1024, 768), (1920, 1080)):
+            res = ocr.read(capture_win.crop_hud(game_picture(*size)), learn=False)
+            self.assertEqual((res.exp, res.pct, res.unknown), (156988, 48.42, 0), size)
+
+    def _hud(self, printed, visible):
+        screen = game_picture(1366, 768)
+        area = {"X": 0, "Y": 0, "Width": 1366, "Height": 768}
+        with mock.patch.object(capture_win, "print_window", return_value=printed), \
+                mock.patch.object(capture_win, "client_bounds", return_value=area), \
+                mock.patch.object(capture_win, "strip_visible", return_value=visible), \
+                mock.patch.object(capture_win, "grab_screen", side_effect=screen.crop):
+            return capture_win.capture_hud(1)
+
+    def test_falls_back_to_the_screen(self):
+        for printed in (None, Image.new("RGB", (1366, 768))):  # refused, or all black
+            self.assertEqual(ocr.read(self._hud(printed, True), learn=False).exp, 156988)
+
+    def test_does_not_read_another_window_covering_the_strip(self):
+        self.assertIsNone(self._hud(None, False))
+
+    def test_window_capture_works_while_covered(self):
+        self.assertEqual(ocr.read(self._hud(game_picture(1366, 768), False), learn=False).exp, 156988)
+
+
 class TestReport(unittest.TestCase):
     def test_a_failing_section_keeps_the_rest(self):
         from win_check import Report
@@ -63,7 +102,7 @@ class TestRealWindow(unittest.TestCase):
         capture_win.set_dpi_aware()
         self.root = tkinter.Tk()
         self.root.title("MapleStory")
-        self.root.geometry("400x300+60+60")
+        self.root.geometry("700x300+60+60")
         self.root.configure(bg="#20c040")
         self.root.update()
         self.open = True
@@ -89,6 +128,19 @@ class TestRealWindow(unittest.TestCase):
         self.assertIsNone(self.cw.client_bounds(wid))
         self.assertIsNone(self.cw.capture_hud(wid))
         self.assertFalse(self.cw.find_window()[2])
+
+    def test_strip_visible(self):
+        import tkinter
+        wid = self.cw.find_window()[0]
+        self.root.attributes("-topmost", True)
+        self.root.update()
+        self.assertTrue(self.cw.strip_visible(wid))
+        cover = tkinter.Toplevel(self.root)
+        cover.geometry("800x400+40+40")
+        cover.attributes("-topmost", True)
+        cover.lift()
+        self.root.update()
+        self.assertFalse(self.cw.strip_visible(wid))
 
     def test_closed(self):
         wid = self.cw.find_window()[0]

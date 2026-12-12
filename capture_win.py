@@ -7,15 +7,16 @@ import ctypes
 import functools
 import os
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageGrab
 
 TITLE = "MapleStory"
 # Programs that may have "MapleStory" in their title without being the game.
 NOT_THE_GAME = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "explorer", "discord"}
 
-# HUD strip as fractions of the game area (no title bar). Provisional: these are the Mac values,
-# which include a title bar. To be set from a real Windows capture.
-CROP = (0.54, 0.955, 0.70, 0.978)
+# The strip containing "EXP 156,988[48.42%]", in pixels: left and right from the middle of the game area,
+# top and bottom from its bottom edge. The game draws its bottom bar at a fixed size in the middle.
+# Measured at 1366x768.
+STRIP = (54, 35, 273, 17)
 
 PW_CLIENTONLY, PW_RENDERFULLCONTENT = 1, 2
 
@@ -61,6 +62,9 @@ def _api():
     sig(u.ClientToScreen, t.BOOL, t.HWND, ctypes.POINTER(t.POINT))
     sig(u.GetDpiForWindow, t.UINT, t.HWND)
     sig(u.SetProcessDpiAwarenessContext, t.BOOL, t.HANDLE)
+    sig(u.WindowFromPoint, t.HWND, t.POINT)
+    sig(u.GetAncestor, t.HWND, t.HWND, t.UINT)
+    sig(u.SetForegroundWindow, t.BOOL, t.HWND)
     sig(u.SetWindowPos, t.BOOL, t.HWND, t.HWND, *[ctypes.c_int] * 4, t.UINT)
     sig(u.GetDC, t.HDC, t.HWND)
     sig(u.ReleaseDC, ctypes.c_int, t.HWND, t.HDC)
@@ -154,6 +158,11 @@ def move_on_top(hwnd, x, y):
     _api()[0].SetWindowPos(hwnd, ctypes.c_void_p(-1), int(x), int(y), 0, 0, 0x0001 | 0x0010)  # NOSIZE | NOACTIVATE
 
 
+def focus_window(hwnd):
+    """Hand the keyboard back to the game after one of our menus or dialogs."""
+    _api()[0].SetForegroundWindow(hwnd)
+
+
 def foreground_pid():
     """Process id of the program in front (0 if none)."""
     hwnd = _api()[0].GetForegroundWindow()
@@ -199,20 +208,56 @@ def print_window(hwnd, client_only=True):
         u.ReleaseDC(None, screen)
 
 
+def grab_screen(box):
+    """Picture of the screen inside (left, top, right, bottom)."""
+    return ImageGrab.grab(box, all_screens=True)
+
+
+def strip_box(w, h):
+    """The EXP strip as (left, top, right, bottom) inside a game area of w by h."""
+    left, top, right, bottom = STRIP
+    return w // 2 + left, h - top, w // 2 + right, h - bottom
+
+
+def _strip_on_screen(hwnd):
+    b = client_bounds(hwnd)
+    if b is None:
+        return None
+    x0, y0, x1, y1 = strip_box(b["Width"], b["Height"])
+    return b["X"] + x0, b["Y"] + y0, b["X"] + x1, b["Y"] + y1
+
+
+def strip_visible(hwnd):
+    """True if no other window covers the EXP strip."""
+    from ctypes import wintypes
+    u, box = _api()[0], _strip_on_screen(hwnd)
+    if box is None:
+        return False
+    x0, y0, x1, y1 = box
+    return all(u.GetAncestor(u.WindowFromPoint(wintypes.POINT(x, (y0 + y1) // 2)), 2) == hwnd  # 2: top-level window
+               for x in (x0 + 2, (x0 + x1) // 2, x1 - 2))
+
+
 # ---------------------------------------------------------------- same functions as capture_mac
 def capture_full(wid):
     return print_window(wid)
 
 
 def crop_hud(img):
-    x0, y0, x1, y1 = CROP
-    return img.crop((int(img.width * x0), int(img.height * y0), int(img.width * x1), int(img.height * y1)))
+    return img.crop(strip_box(*img.size))
 
 
 def capture_hud(wid):
-    """Return a PIL RGB image of the HUD strip, or None."""
+    """Return a PIL RGB image of the HUD strip, or None.
+
+    MapleStory runs as administrator. If we do too, Windows lets us capture its window even when
+    something covers it. Otherwise read the strip off the screen, as long as it is visible."""
     img = print_window(wid)
-    return crop_hud(img) if img is not None else None
+    if img is not None and black_fraction(img) < 1:
+        return crop_hud(img)
+    if not strip_visible(wid):
+        return None
+    return grab_screen(_strip_on_screen(wid)).convert("RGB")
 
 
 def capture_map_title(wid):

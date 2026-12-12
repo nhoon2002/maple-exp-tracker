@@ -26,7 +26,8 @@ def data_dir():
 DATA_DIR = data_dir()
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 SESSIONS_DIR = os.path.join(DATA_DIR, "sessions")
-CAPTURE_FAILED = "capture failed" + (" (Screen Recording permission?)" if sys.platform == "darwin" else "")
+CAPTURE_FAILED = ("capture failed (Screen Recording permission?)" if sys.platform == "darwin"
+                  else "can't see the game's EXP bar")
 
 PANEL_W, PANEL_H = 268, 238
 BAR_H, BAR_GAP = 32, 3  # clickable button bar under the (click-through) stats panel
