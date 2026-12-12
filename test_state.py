@@ -129,10 +129,10 @@ class TestExpState(unittest.TestCase):
 class TestEndSession(unittest.TestCase):
     def test_end_saves_and_stops_counting(self):
         import json, tempfile
-        import tracker
+        import session
         with tempfile.TemporaryDirectory() as d:
-            tracker.SESSIONS_DIR = d
-            tr = tracker.Tracker(2)
+            session.SESSIONS_DIR = d
+            tr = session.Tracker(2)
             tr.spot = "Evil Eye IV"
             tr.start_session()
             for i, e in enumerate(range(10_000, 11_000, 100)):
@@ -149,11 +149,12 @@ class TestEndSession(unittest.TestCase):
             tr.start_session()
             self.assertTrue(tr.active)
             self.assertEqual(tr.state.total, 0)
+            tr.end_session()  # closes the log: Windows can't delete open files
 
     def test_no_session_until_started(self):
         import tempfile
         from unittest import mock
-        import tracker, ocr
+        import session, ocr
         reads = iter([(10_000, pct_of(10_000)), (10_100, pct_of(10_100)), (10_200, pct_of(10_200)),
                       (10_300, pct_of(10_300))])
 
@@ -168,11 +169,11 @@ class TestEndSession(unittest.TestCase):
                 return bytes([FakeImg.n])
 
         with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(tracker.capture, "find_window", return_value=(1, {}, True, 123)), \
-                mock.patch.object(tracker.capture, "capture_hud", return_value=FakeImg()), \
-                mock.patch.object(tracker.ocr, "read", side_effect=fake_read):
-            tracker.SESSIONS_DIR = d
-            tr = tracker.Tracker(2)
+                mock.patch.object(session.capture, "find_window", return_value=(1, {}, True, 123)), \
+                mock.patch.object(session.capture, "capture_hud", return_value=FakeImg()), \
+                mock.patch.object(session.ocr, "read", side_effect=fake_read):
+            session.SESSIONS_DIR = d
+            tr = session.Tracker(2)
             self.assertFalse(tr.running)
             tr.tick()
             tr.tick()
@@ -186,24 +187,81 @@ class TestEndSession(unittest.TestCase):
             tr.tick()
             self.assertEqual(tr.state.total, 100)  # counting starts from the first read after Start
             self.assertEqual(len([f for f in os.listdir(d) if f.endswith(".csv")]), 1)
+            tr.end_session()
 
     def test_session_timer(self):
         import tempfile, time
         from unittest import mock
-        import tracker
+        import session
         with tempfile.TemporaryDirectory() as d:
-            tracker.SESSIONS_DIR = d
-            tr = tracker.Tracker(2)
+            session.SESSIONS_DIR = d
+            tr = session.Tracker(2)
             self.assertIsNone(tr.elapsed())                      # no timer before Start
-            with mock.patch.object(tracker.time, "time", return_value=1000.0):
+            with mock.patch.object(session.time, "time", return_value=1000.0):
                 tr.start_session()
-            with mock.patch.object(tracker.time, "time", return_value=1754.0):
+            with mock.patch.object(session.time, "time", return_value=1754.0):
                 self.assertEqual(tr.elapsed(), 754.0)             # counting up
                 tr.end_session()
-            with mock.patch.object(tracker.time, "time", return_value=9999.0):
+            with mock.patch.object(session.time, "time", return_value=9999.0):
                 self.assertEqual(tr.elapsed(), 754.0)             # frozen after End
-            self.assertEqual(tracker.fmt_clock(754), "12:34")
-            self.assertEqual(tracker.fmt_clock(3723), "1:02:03")
+            self.assertEqual(session.fmt_clock(754), "12:34")
+            self.assertEqual(session.fmt_clock(3723), "1:02:03")
+
+    def test_korean_spot_label_is_saved(self):
+        import tempfile
+        from unittest import mock
+        import session
+        opened = []
+        real = open
+
+        def spy(path, *a, **k):
+            opened.append((os.path.basename(str(path)), k.get("encoding")))
+            return real(path, *a, **k)
+
+        with tempfile.TemporaryDirectory() as d, mock.patch("builtins.open", spy):
+            session.SESSIONS_DIR = d
+            tr = session.Tracker(2)
+            tr.spot = "개미굴"
+            tr.start_session()
+            tr.state.update(0, 10_000, pct_of(10_000))
+            tr.end_session()
+            with real(os.path.join(d, "summary.csv"), encoding="utf-8") as f:
+                self.assertIn("개미굴", f.read())
+        # Windows' default encoding can't write Korean, so every CSV must ask for UTF-8
+        self.assertEqual({e for n, e in opened if n.endswith(".csv")}, {"utf-8"})
+
+    def test_anchor_pos(self):
+        from session import anchor_pos
+        self.assertEqual(anchor_pos("Top right", 0, 0, 1000, 800), (720, 76))
+        self.assertEqual(anchor_pos("Top right", -1920, 0, 1000, 800, titlebar=0), (-1200, 48))
+        self.assertEqual(anchor_pos("Top right", 0, 0, 1000, 800, titlebar=0, scale=2.0), (440, 96))
+        self.assertEqual(anchor_pos("nonsense", 0, 0, 1000, 800), (720, 76))
+        # the other Mac positions, as they were before the move
+        self.assertEqual(anchor_pos("Top left (under minimap)", 10, 20, 1000, 800), (18, 333))
+        self.assertEqual(anchor_pos("Top center", 10, 20, 1000, 800), (376, 56))
+        self.assertEqual(anchor_pos("Bottom right", 10, 20, 1000, 800), (730, 432))
+
+    def test_damaged_settings(self):
+        import session, tempfile
+        from unittest import mock
+        for body in (b"{oops", b"\xff\xfe\x00", b"[]"):
+            with tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "settings.json")
+                with open(p, "wb") as f:
+                    f.write(body)
+                with mock.patch.object(session, "SETTINGS_PATH", p):
+                    self.assertEqual(session.load_settings(), {}, body)
+
+    def test_data_dir(self):
+        import session, tempfile
+        from unittest import mock
+        here = os.path.dirname(os.path.abspath(session.__file__))
+        with mock.patch.object(session.sys, "platform", "darwin"):
+            self.assertEqual(session.data_dir(), here)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(session.sys, "platform", "win32"), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": d}):
+            self.assertEqual(session.data_dir(), os.path.join(d, "EXP Tracker"))
+            self.assertTrue(os.path.isdir(os.path.join(d, "EXP Tracker")))
 
 
 class TestOCR(unittest.TestCase):
