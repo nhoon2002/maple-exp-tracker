@@ -38,13 +38,10 @@ class TestPickGame(unittest.TestCase):
     def test_ignores_the_launcher_and_us(self):
         self.assertIsNone(pick_game([w("Nexon Launcher", "nexon_launcher.exe"), w("EXP Tracker", "EXP Tracker.exe")]))
 
-    def test_prefers_the_exact_title(self):
-        game = w("MapleStory", "game.exe", hwnd=2)
-        self.assertEqual(pick_game([w("MapleStory Classic World", "game.exe"), game]), game)
-
-    def test_accepts_a_longer_title(self):
-        game = w("MapleStory Classic World", "game.exe")
-        self.assertEqual(pick_game([game]), game)
+    def test_only_the_exact_title_counts(self):
+        # the game's title is exactly "MapleStory"; other programs add something to it
+        self.assertIsNone(pick_game([w("MapleStory notes.txt - Notepad", "notepad.exe"),
+                                     w("MapleStory Classic World", "whale.exe")]))
 
     def test_ignores_hidden_windows(self):
         self.assertIsNone(pick_game([w("MapleStory", "game.exe", visible=False)]))
@@ -154,6 +151,17 @@ class TestOverlay(unittest.TestCase):
         self.area = {**self.area, "X": -1900}
         self.ctl.tick()
         self.assertEqual(self.moves[stats], (-954, 122))
+
+    def test_does_not_cover_its_own_menu_or_dialogs(self):
+        self.ctl.tick()
+        self.moves.clear()
+        self.front = os.getpid()  # our menu or a dialog is open
+        self.ctl.tick()
+        self.assertEqual(self._visible(), (True, True))
+        self.assertEqual(self.moves, {})  # moving also raises, which would put the bar over the menu
+        self.front = 42
+        self.ctl.tick()
+        self.assertEqual(len(self.moves), 2)
 
     def test_hide_stats_keeps_the_buttons(self):
         self.ctl.tick()

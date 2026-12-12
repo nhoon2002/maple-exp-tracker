@@ -343,11 +343,14 @@ class Controller:
     def tick(self):
         wid = self.tracker.wid
         area = cw.client_bounds(wid) if wid else None
-        in_front = cw.foreground_pid() in (self.tracker.pid, os.getpid())  # our own menus and dialogs count
-        if area is None or not in_front:
+        front = cw.foreground_pid()
+        ours = front == os.getpid()  # one of our menus or dialogs is open
+        if area is None or not (ours or front == self.tracker.pid):
             self.stats.hide()
             self.bar.hide()
             return
+        if ours and self.bar.isVisible():
+            return  # moving would also raise the overlay above our own menu
         scale = cw.window_scale(wid)
         x, y = anchor_pos(self.anchor, area["X"], area["Y"], area["Width"], area["Height"], titlebar=0, scale=scale)
         cw.move_on_top(int(self.stats.winId()), x, y)

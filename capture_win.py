@@ -10,7 +10,7 @@ import os
 from PIL import Image, ImageChops, ImageGrab
 
 TITLE = "MapleStory"
-# Programs that may have "MapleStory" in their title without being the game.
+# Programs that could show a window titled just "MapleStory" without being the game.
 NOT_THE_GAME = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "explorer", "discord"}
 
 # The strip containing "EXP 156,988[48.42%]", in pixels: left and right from the middle of the game area,
@@ -24,9 +24,8 @@ PW_CLIENTONLY, PW_RENDERFULLCONTENT = 1, 2
 # ---------------------------------------------------------------- plain logic
 def pick_game(windows):
     """Return the game's entry from list_windows(), or None."""
-    ok = [w for w in windows if w["visible"] and w["title"].startswith(TITLE)
-          and os.path.splitext(w["exe"])[0].lower() not in NOT_THE_GAME]
-    return next((w for w in ok if w["title"] == TITLE), ok[0] if ok else None)
+    return next((w for w in windows if w["visible"] and w["title"] == TITLE
+                 and os.path.splitext(w["exe"])[0].lower() not in NOT_THE_GAME), None)
 
 
 def black_fraction(img):

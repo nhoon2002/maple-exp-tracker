@@ -31,13 +31,13 @@ To update, replace the folder with the new one. Your sessions and settings are k
 
 - **Spot labels are typed by hand** with **⋯ → Set spot label…**. The label stays until you change it.
 - **The same menu is on the tray icon**, next to the clock.
-- **The EXP numbers have to be visible.** If another window covers them, reading pauses, and EXP earned meanwhile is added at the next reading. To keep reading while they're covered, right-click `EXP Tracker.exe` and choose **Run as administrator**. MapleStory runs as administrator, and Windows only lets other administrator programs capture its window. Reading always pauses while the game is minimised.
+- **The EXP numbers have to be visible.** If another window covers them, reading pauses, and EXP earned meanwhile is added at the next reading. To keep reading while they're covered, quit the tracker, then right-click `EXP Tracker.exe` and choose **Run as administrator**. MapleStory runs as administrator, and Windows only lets other administrator programs capture its window. Reading always pauses while the game is minimised.
 
 ### If something's wrong
 
 - **No overlay:** click into the game. If it still doesn't appear, check the tray icon is there and that the game isn't minimised.
 - **"can't see the game's EXP bar":** something is covering the EXP numbers, or the game is minimised.
-- **Wrong or missing numbers:** this can happen at display scaling such as 125% or 150%. Quit the tracker, open a terminal in its folder and run `& ".\EXP Tracker.exe" --calibrate`. It saves `EXP Tracker Check.zip` to your Desktop, with screenshots of the game (including chat and character names) and what was read.
+- **Wrong or missing numbers:** this can happen at display scaling such as 125% or 150%, or at game resolutions other than 1366x768, which haven't been tried. Quit the tracker, open a terminal in its folder and run `& ".\EXP Tracker.exe" --calibrate`. It saves `EXP Tracker RESULTS.zip` to your Desktop, with screenshots of the game (including chat and character names) and what was read.
 
 ### Sharing it
 
