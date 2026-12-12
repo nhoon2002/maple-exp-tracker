@@ -209,6 +209,30 @@ class TestEndSession(unittest.TestCase):
 class TestOCR(unittest.TestCase):
     SCRATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "hud_60480_18.65.png")
 
+    def _sample(self):
+        from PIL import Image
+        return Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       "fixtures", "hud_60480_18.65.png")).convert("RGB")
+
+    def test_read_sample_at_other_scales(self):
+        from PIL import Image
+        import ocr
+        im = self._sample()
+        one = im.resize((im.width // 2, im.height // 2), Image.NEAREST)
+        for k in (1, 2, 3, 4):
+            r = ocr.read(one.resize((one.width * k, one.height * k), Image.NEAREST), learn=False)
+            self.assertEqual((r.exp, r.pct, r.unknown), (60480, 18.65, 0), k)
+
+    def test_unknown_glyph_without_vision(self):
+        from unittest import mock
+        import ocr
+        with mock.patch.object(ocr, "HAS_VISION", False), mock.patch.dict(ocr.TEMPLATES, clear=True):
+            r = ocr.read(self._sample())
+            self.assertFalse(r.ok)
+            self.assertIn("unrecognised", r.error)
+            self.assertEqual(ocr.TEMPLATES, {})
+            self.assertIsNone(ocr.read_map_name(self._sample()))
+
     def test_clean_map_name(self):
         import ocr
         cases = {

@@ -9,6 +9,7 @@ Pipeline:
 import json
 import os
 import re
+import sys
 import threading
 
 from PIL import Image
@@ -16,6 +17,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES_PATH = os.path.join(HERE, "templates.json")
 DIGIT_ROWS = 7  # glyph height in game pixels
+HAS_VISION = sys.platform == "darwin"  # Apple's text recognition, used for unknown digits and map names
 
 _lock = threading.Lock()
 
@@ -85,7 +87,7 @@ def segment(img):
             best = max(best, cur)
         return best
 
-    tall = [x for x in range(W) if green_run(x) >= 10]
+    tall = [x for x in range(W) if green_run(x) >= DIGIT_ROWS]
     if not tall:
         raise ValueError("no brackets found")
     runs = []
@@ -197,6 +199,9 @@ def read(img, learn=True):
         exp, pct = parse(num_text, pct_text)
         return ReadResult(exp, pct, f"{num_text}[{pct_text}]", 0, None if exp is not None else "parse failed")
 
+    if not HAS_VISION:
+        return ReadResult(unknown=unknown, error="unrecognised digit")
+
     # Fallback: Vision OCR on each part separately; learn glyphs when counts line up.
     num_v = vision_text(_crop_span(img, left, scale))
     pct_v = vision_text(_crop_span(img, inside, scale))
@@ -278,6 +283,8 @@ def _learn(glyphs, known, chars):
 def read_map_name(img):
     """Read the minimap title. Returns the map name (e.g. "The Burnt Land III") or None.
     The title has two lines: the region ("Warning Street") and the map name."""
+    if not HAS_VISION:
+        return None
     lines = [l.strip() for l in vision_lines(img.resize((img.width * 2, img.height * 2))) if l.strip()]
     lines = [l for l in lines if re.search(r"[A-Za-z]{2}", l)]
     if not lines:
