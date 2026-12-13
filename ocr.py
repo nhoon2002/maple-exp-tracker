@@ -14,8 +14,12 @@ import threading
 
 from PIL import Image
 
+from paths import data_dir
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-TEMPLATES_PATH = os.path.join(HERE, "templates.json")
+TEMPLATES_PATH = os.path.join(HERE, "templates.json")  # the samples that come with the tracker
+# Newly learned samples go here. From source it's the same file; in the app it's outside the app.
+LEARNED_PATH = os.path.join(data_dir(), "templates.json")
 DIGIT_ROWS = 7  # glyph height in game pixels
 HAS_VISION = sys.platform == "darwin"  # Apple's text recognition, used for unknown digits and map names
 
@@ -23,18 +27,21 @@ _lock = threading.Lock()
 
 
 def _load_templates():
-    try:
-        with open(TEMPLATES_PATH) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
+    samples = {}
+    for path in (LEARNED_PATH, TEMPLATES_PATH):  # the samples that came with the tracker win
+        try:
+            with open(path) as f:
+                samples.update(json.load(f))
+        except (OSError, ValueError):  # missing or damaged
+            pass
+    return samples
 
 
 TEMPLATES = _load_templates()
 
 
 def _save_templates():
-    with open(TEMPLATES_PATH, "w") as f:
+    with open(LEARNED_PATH, "w") as f:
         json.dump(TEMPLATES, f, indent=1, sort_keys=True)
 
 

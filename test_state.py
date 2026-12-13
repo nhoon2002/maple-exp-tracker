@@ -262,6 +262,27 @@ class TestEndSession(unittest.TestCase):
                 mock.patch.dict(os.environ, {"LOCALAPPDATA": d}):
             self.assertEqual(session.data_dir(), os.path.join(d, "EXP Tracker"))
             self.assertTrue(os.path.isdir(os.path.join(d, "EXP Tracker")))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(session.sys, "platform", "darwin"), \
+                mock.patch.object(session.sys, "frozen", True, create=True), \
+                mock.patch.dict(os.environ, {"HOME": d, "USERPROFILE": d}):
+            want = os.path.join(d, "Library", "Application Support", "EXP Tracker")
+            self.assertEqual(os.path.normpath(session.data_dir()), want)
+            self.assertTrue(os.path.isdir(want))
+
+    def test_learned_digits_are_kept_outside_the_app(self):
+        import json, ocr, tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            shipped, learned = os.path.join(d, "shipped.json"), os.path.join(d, "learned.json")
+            with open(shipped, "w") as f:
+                json.dump({"#": "1"}, f)
+            with mock.patch.object(ocr, "TEMPLATES_PATH", shipped), mock.patch.object(ocr, "LEARNED_PATH", learned):
+                self.assertEqual(ocr._load_templates(), {"#": "1"})
+                with mock.patch.object(ocr, "TEMPLATES", {"#": "2", "##": "3"}):
+                    ocr._save_templates()
+                self.assertEqual(ocr._load_templates(), {"#": "1", "##": "3"})
+            with open(shipped) as f:
+                self.assertEqual(json.load(f), {"#": "1"})
 
 
 class TestOCR(unittest.TestCase):

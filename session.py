@@ -10,18 +10,8 @@ from datetime import datetime
 
 import capture
 import ocr
+from paths import data_dir
 from state import ExpState
-
-
-def data_dir():
-    """Where sessions and settings are kept. On Windows this is outside the app folder, so
-    replacing the app with a new version keeps them."""
-    if sys.platform != "win32":
-        return os.path.dirname(os.path.abspath(__file__))
-    d = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EXP Tracker")
-    os.makedirs(d, exist_ok=True)
-    return d
-
 
 DATA_DIR = data_dir()
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")

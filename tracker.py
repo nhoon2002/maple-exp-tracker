@@ -51,11 +51,11 @@ from PyObjCTools import AppHelper
 import capture
 import ocr
 from session import (
-    ANCHOR_NAMES, BAR_GAP, BAR_H, BAR_MIN_OPACITY, OPACITIES, PANEL_H, PANEL_W, SESSIONS_DIR, Tracker,
-    anchor_pos, fmt_clock, fmt_dur, fmt_int, fmt_short, load_settings, save_settings,
+    ANCHOR_NAMES, BAR_GAP, BAR_H, BAR_MIN_OPACITY, DATA_DIR, OPACITIES, PANEL_H, PANEL_W, SESSIONS_DIR,
+    Tracker, anchor_pos, fmt_clock, fmt_dur, fmt_int, fmt_short, load_settings, save_settings,
 )
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, "frozen", False)  # running as the packaged EXP Tracker.app
 
 
 # ---------------------------------------------------------------- overlay view
@@ -520,7 +520,7 @@ class Controller(NSObject):
 
 # ---------------------------------------------------------------- entry points
 def calibrate():
-    out = os.path.join(HERE, "calibrate")
+    out = os.path.join(DATA_DIR, "calibrate")
     os.makedirs(out, exist_ok=True)
     found = capture.find_window()
     if not found:
@@ -548,6 +548,15 @@ def calibrate():
     return 0 if r.ok else 2
 
 
+def check(path):
+    """Read a saved EXP strip image both ways. The build runs this to prove the app works."""
+    from PIL import Image
+    img = Image.open(path)
+    r, text = ocr.read(img, learn=False), ocr.vision_text(img.resize((img.width * 3, img.height * 3)))
+    print(f"samples: {r}\nVision: {text!r}")
+    return 0 if r.ok and text else 2
+
+
 def ensure_screen_permission():
     """Without Screen Recording permission macOS hides other apps' window titles and pixels."""
     if Quartz.CGPreflightScreenCaptureAccess():
@@ -555,10 +564,13 @@ def ensure_screen_permission():
     Quartz.CGRequestScreenCaptureAccess()  # adds us to the list in System Settings (and may prompt)
     alert = NSAlert.alloc().init()
     alert.setMessageText_("EXP Tracker needs Screen Recording permission")
+    name = '"EXP Tracker"' if FROZEN else '"Python" (or "EXP Tracker")'
     alert.setInformativeText_(
         "It reads the EXP number from the MapleStory window.\n\n"
         "In System Settings → Privacy & Security → Screen & System Audio Recording, turn on "
-        "\"Python\" (or \"EXP Tracker\"), then open EXP Tracker again.")
+        f"{name}, then open EXP Tracker again."
+        + ("\n\nAlready on? After an update, select it there, remove it with the − button, "
+           "then open EXP Tracker again." if FROZEN else ""))
     alert.addButtonWithTitle_("Open System Settings")
     alert.addButtonWithTitle_("Quit")
     NSApp.activateIgnoringOtherApps_(True)
@@ -573,9 +585,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--interval", type=float, default=2.0, help="seconds between reads (default 2)")
     ap.add_argument("--calibrate", action="store_true", help="capture once and save debug images")
+    ap.add_argument("--check", metavar="IMAGE", help="read a saved EXP strip image and exit")
     args = ap.parse_args()
+    if args.check:
+        sys.exit(check(args.check))
     if args.calibrate:
         sys.exit(calibrate())
+    if FROZEN:  # opened from Finder: nowhere to print to
+        sys.stdout = sys.stderr = open(os.path.join(DATA_DIR, "tracker.log"), "w", encoding="utf-8", buffering=1)
 
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
