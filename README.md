@@ -1,6 +1,6 @@
 # MapleStory EXP Tracker (macOS and Windows)
 
-A small overlay for **MapleStory Classic World**. It runs on macOS and Windows. Setup for Windows is under [Windows](#windows); the setup sections after that are for the Mac. It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
+A small overlay for **MapleStory Classic World**. It runs on macOS and Windows. To install it, see [Mac](#mac) or [Windows](#windows). It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
 
 It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
 
@@ -13,6 +13,29 @@ It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 sec
 - **A status dot**: green means it's reading OK, yellow means it ignored a bad reading, red means it can't find the game window.
 
 The overlay sticks to the game window and moves with it. Clicks pass through it to the game, and it only shows while MapleStory is the active app.
+
+## Mac
+
+For Macs with Apple Silicon (M1 or newer). You don't need Python or Terminal. On an Intel Mac, [run it from source](#run-it-from-source-mac).
+
+### Install
+
+1. Get **EXP-Tracker-Mac.zip**, double-click it, and drag **EXP Tracker** into your **Applications** folder.
+2. Open it. It isn't signed with an Apple developer account, so macOS blocks it the first time. Close the message, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. It asks for Screen Recording permission, which it needs to read the EXP number. Click **Open System Settings**, turn on **EXP Tracker** under **Screen & System Audio Recording**, then quit and open the app again.
+4. Open MapleStory in **windowed mode** and click into it. The overlay appears at the top right.
+
+There's no Dock icon while it's running. Quit with **⋯ → Quit EXP Tracker**.
+
+### Updating
+
+Quit the tracker and replace the app in Applications with the new one. Your sessions and settings are kept, because they are saved separately in `~/Library/Application Support/EXP Tracker` (or use **⋯ → Open sessions folder**).
+
+macOS treats each version as a new app, so you may have to repeat steps 2 and 3. If EXP Tracker is already turned on under Screen Recording but it still asks, select it there, remove it with the **−** button, and open the app again.
+
+### Building it
+
+GitHub builds it: **Actions → Mac build → Run workflow**, then download **EXP Tracker for Mac** from the finished run and unzip it once to get `EXP-Tracker-Mac.zip`. Share that one: an app built on your own Mac with `./build_mac.sh` may not open on older versions of macOS.
 
 ## Windows
 
@@ -47,13 +70,33 @@ Send friends the zip, and point them to [Is this allowed?](#is-this-allowed) fir
 
 GitHub builds it: **Actions → Windows build → Run workflow**, then download **EXP Tracker** from the finished run.
 
-## Requirements
+## Run it from source (Mac)
+
+You only need this for an Intel Mac or to change the code. Otherwise use the [Mac app](#mac).
+
+### Requirements
 
 - macOS on Apple Silicon or Intel. It was built and tested on macOS 15 (Sequoia) with a Retina display.
-- **Python 3.10+** from Homebrew (`brew install python`). Tesseract is not needed.
+- **Python 3.10+** from [python.org](https://www.python.org/downloads/) or Homebrew (`brew install python`). Tesseract is not needed.
 - MapleStory Classic World in **windowed mode**, in a window titled `MapleStory`.
 
-## Settings you must enable
+### Set up
+
+```bash
+git clone https://github.com/nhoon2002/maple-exp-tracker.git ~/maple-exp-tracker
+cd ~/maple-exp-tracker
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+### Dock app (optional)
+
+```bash
+./make_app.sh
+```
+
+This builds `~/Applications/EXP Tracker.app` and adds it to your Dock. The app launches the overlay with no Terminal window. It doesn't show a "running" dot in the Dock, which is normal for overlay apps. Run `./make_app.sh` again if you move this folder.
+
+## Mac settings
 
 ### 1. Screen Recording permission (required)
 
@@ -61,7 +104,8 @@ The tracker takes screenshots of the game window to read the EXP number. Without
 
 1. Open **System Settings → Privacy & Security → Screen & System Audio Recording**.
 2. Turn on the app you launch the tracker from:
-   - **From the Dock app**: turn on **Python**, or **EXP Tracker** if that's what's listed. The first launch shows a popup with an **Open System Settings** button that takes you straight there.
+   - **The Mac app**: turn on **EXP Tracker**.
+   - **The Dock app made by `make_app.sh`**: turn on **Python**, or **EXP Tracker** if that's what's listed. The first launch shows a popup with an **Open System Settings** button that takes you straight there.
    - **From a terminal**: turn on your terminal app, such as **Terminal**, **iTerm**, **Ghostty** or **cmux**.
 3. Quit the tracker and start it again. macOS only applies the permission after a restart.
 
@@ -77,25 +121,9 @@ The tracker takes screenshots of the game window to read the EXP number. Without
 - Keep the game **windowed**. Fullscreen mode removes the title bar and moves the HUD, which isn't supported yet (see [Troubleshooting](#troubleshooting)).
 - Keep the bottom status bar visible. The tracker reads EXP from it.
 
-## Install
-
-```bash
-git clone git@github.com:nhoon2002/maple-exp-tracker.git ~/dev/maple-exp-tracker
-cd ~/dev/maple-exp-tracker
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-```
-
-### Optional: Dock app
-
-```bash
-./make_app.sh
-```
-
-This builds `~/Applications/EXP Tracker.app` and adds it to your Dock. The app launches the overlay with no Terminal window. It doesn't show a "running" dot in the Dock, which is normal for overlay apps. Run `./make_app.sh` again if you move this folder.
-
 ## Usage
 
-Start it in any one of these ways:
+Open **EXP Tracker** like any other app. If you run it from source on a Mac, use any one of these:
 
 - Click **EXP Tracker** in the Dock (after running `./make_app.sh`).
 - Double-click **`Start EXP Tracker.command`** in Finder. This opens a Terminal window that has to stay open.
@@ -131,7 +159,7 @@ Files are only written while a session is running.
 - `YYYYMMDD-HHMMSS.json`: the summary written when the session ends. It has the duration, active time, EXP gained, EXP/min and /hr, best 5-minute rate, level-ups, deaths and spot label.
 - `summary.csv`: one row per ended session, for comparing farming spots in a spreadsheet.
 
-The overlay position, opacity and spot label are saved in `settings.json`.
+The overlay position, opacity and spot label are saved in `settings.json`, next to `sessions/`. From source, both are in the project folder.
 
 ## How it works
 
@@ -145,6 +173,7 @@ The overlay position, opacity and spot label are saved in `settings.json`.
 | `session.py` | Shared by both overlays: the background thread that captures and reads every 2 seconds, saving sessions, and settings. |
 | `tracker.py` | The Mac overlay window, button bar and menus. |
 | `tracker_win.py` | The Windows overlay window, button bar, menus and tray icon. |
+| `paths.py` | Where sessions, settings and newly learned digits are saved. |
 | `win_check.py` | What `--calibrate` runs on Windows. |
 
 Run the tests with:
@@ -158,7 +187,7 @@ Run the tests with:
 - **No overlay at all.** Check the Screen Recording permission above, then make sure MapleStory is the active app (click into it). The overlay hides while another app is in front.
 - **Red dot: "MapleStory window not found".** The game isn't running, or its window title isn't `MapleStory`. The names to look for are at the top of `capture_mac.py`.
 - **The spot label is wrong or isn't set (Mac).** It's read from the minimap title at the top left when you press **Start session**, so keep the minimap open. If it can't be read, the previous label stays. You can always set it by hand with **⋯ → Set spot label…**. The area it reads is `MAP_TITLE_CROP` in `capture_mac.py`.
-- **The numbers look wrong.** Run `./run.sh --calibrate`. It saves what the tracker sees to `calibrate/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture_mac.py` (`CROP`) may need adjusting.
+- **The numbers look wrong.** Run `./run.sh --calibrate` from source, or `"/Applications/EXP Tracker.app/Contents/MacOS/EXP Tracker" --calibrate` in Terminal with the Mac app. It saves what the tracker sees to a `calibrate` folder next to `sessions/` (`hud_x3.png` is the cropped EXP strip) and prints the number it read. If you resized the game window or went fullscreen, the crop area in `capture_mac.py` (`CROP`) may need adjusting.
 - **Slow first read of a new digit.** This is expected: the first time a digit appears that has no saved sample yet, the fallback text recognition reads it (about 0.5s) and saves the sample.
 
 ## Is this allowed?
