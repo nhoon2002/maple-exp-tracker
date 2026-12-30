@@ -2,6 +2,8 @@ import csv
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -115,6 +117,58 @@ class TestPercent(unittest.TestCase):
             self.assertEqual(rows[0], old)
             self.assertEqual(rows[2][:2], ["Henesys", "100"])
             self.assertEqual(len(rows[2]), 3)
+
+class TestMapNameDoesNotHoldUpReadings(unittest.TestCase):
+    def setUp(self):
+        import ocr
+        import session
+        self.session = session
+        self.release_name = threading.Event()
+        self.addCleanup(self.release_name.set)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+
+        def slow_name(img):
+            self.release_name.wait(5)
+            return "Ant Tunnel IV"
+
+        for target, name, kw in ((session, "SESSIONS_DIR", {"new": d.name}),
+                                 (session.capture, "find_window", {"return_value": (1, {}, True, 9)}),
+                                 (session.capture, "capture_map_title", {"return_value": object(), "create": True}),
+                                 (session.capture, "capture_hud", {"return_value": mock.Mock(tobytes=lambda: b"x")}),
+                                 (ocr, "read_map_name", {"side_effect": slow_name}),
+                                 (ocr, "read", {"return_value": ocr.ReadResult(203550, 57.03, "")})):
+            p = mock.patch.object(target, name, **kw)
+            p.start()
+            self.addCleanup(p.stop)
+        self.tr = session.Tracker(2)
+        self.tr.spot = "Old map"
+        self.addCleanup(self.tr.end_session)
+
+    def tick(self):
+        t = threading.Thread(target=self.tr.tick, daemon=True)
+        t.start()
+        t.join(1)
+
+    def test_first_reading_comes_before_a_slow_map_name(self):
+        self.tr.start_session()
+        self.tick()
+        self.assertEqual(self.tr.state.exp, 203550)
+        self.release_name.set()
+        for _ in range(100):
+            if self.tr.spot == "Ant Tunnel IV":
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.tr.spot, "Ant Tunnel IV")
+
+    def test_late_name_is_not_put_on_another_session(self):
+        self.tr.start_session()
+        started = self.tr.started_at
+        self.tr.end_session()
+        self.release_name.set()
+        self.tr.wid = 1
+        self.tr.detect_spot(started)
+        self.assertEqual(self.tr.spot, "Old map")
 
 
 if __name__ == "__main__":

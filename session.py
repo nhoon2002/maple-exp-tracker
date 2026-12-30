@@ -209,13 +209,15 @@ class Tracker:
             self._csv.close()
         self._csv = self._csv_writer = None
 
-    def detect_spot(self):
-        """Set the spot label from the minimap title. Keeps the old label if it can't be read."""
+    def detect_spot(self, started_at):
+        """Set the spot label from the minimap title, for the session started at `started_at`.
+        Keeps the old label if it can't be read. Runs in its own thread: the first text recognition
+        after installing can take a minute, and EXP readings mustn't wait for it."""
         if not self.wid:
             return None
         img = capture.capture_map_title(self.wid)
         name = ocr.read_map_name(img) if img is not None else None
-        if name:
+        if name and self.running and self.started_at == started_at:
             self.spot = name
             if self.on_spot_change:
                 self.on_spot_change(name)
@@ -255,7 +257,7 @@ class Tracker:
         self.wid, _, onscreen, self.pid = found
         if self._detect_map:
             self._detect_map = False
-            self.detect_spot()
+            threading.Thread(target=self.detect_spot, args=(self.started_at,), daemon=True).start()
         hud = capture.capture_hud(self.wid)
         if hud is None:
             self.status, self.status_detail = "nowindow", CAPTURE_FAILED

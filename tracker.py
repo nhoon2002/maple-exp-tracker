@@ -791,6 +791,9 @@ def main():
     signal.signal(signal.SIGINT, _quit_signal)
     signal.signal(signal.SIGTERM, _quit_signal)
     if FROZEN:
+        # Get macOS's text recognition ready now, so the first map name doesn't take a minute.
+        from PIL import Image
+        threading.Thread(target=lambda: ocr.vision_text(Image.new("RGB", (64, 32), "white")), daemon=True).start()
         ctl.show_status()
         ctl.start_update_checks()
     print("EXP tracker running. Use the buttons under the overlay (or the 'EXP' menu-bar item). Ctrl-C to quit.")
