@@ -10,6 +10,7 @@ from datetime import datetime
 
 import capture
 import ocr
+from i18n import T
 from paths import data_dir
 from state import ExpState, Status
 
@@ -78,12 +79,12 @@ def fmt_dur(sec):
     h, rem = divmod(sec, 3600)
     m, s = divmod(rem, 60)
     if h >= 100:
-        return f"{h}h+"
+        return T("{h}h+", h=h)
     if h:
-        return f"{h}h {m:02d}m"
+        return T("{h}h {m}m", h=h, m=f"{m:02d}")
     if m:
-        return f"{m}m {s:02d}s"
-    return f"{s}s"
+        return T("{m}m {s}s", m=m, s=f"{s:02d}")
+    return T("{s}s", s=s)
 
 
 def load_settings():

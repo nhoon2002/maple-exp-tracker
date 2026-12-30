@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
-      - run: python -m unittest -v test_windows test_state
+      - run: python -m unittest -v test_windows test_state test_updates test_i18n
       - run: python -c "import make_icon; make_icon.make(256).save('icon.ico')"
       - run: pyinstaller --noconfirm --onedir --windowed --name "EXP Tracker" --icon icon.ico --add-data "templates.json;." tracker_win.py
       - name: Try the built app on a stand-in game window

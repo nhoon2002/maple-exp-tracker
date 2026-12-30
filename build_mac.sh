@@ -14,6 +14,8 @@ mkdir -p build
 
 VERSION="$("$PY" -c 'from version import VERSION; print(VERSION)')"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+plutil -replace CFBundleDevelopmentRegion -string en "$APP/Contents/Info.plist"
+plutil -replace CFBundleLocalizations -json '["en","ko"]' "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"  # editing Info.plist broke the signature
 codesign --verify --deep --strict "$APP"

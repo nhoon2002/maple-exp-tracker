@@ -1,5 +1,7 @@
 # MapleStory EXP Tracker (macOS and Windows)
 
+**English** | [한국어](README.ko.md)
+
 A small overlay for **MapleStory Classic World**. It runs on macOS and Windows. To install it, see [Mac](#mac) or [Windows](#windows). It sits on top of the game window and shows how fast you're earning EXP, so you can compare farming spots.
 
 It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
@@ -14,6 +16,10 @@ It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 sec
 - **A status dot**: green means it's reading OK, yellow means it ignored a bad reading, red means it can't find the game window.
 
 The overlay sticks to the game window and moves with it. Clicks pass through it to the game, and it only shows while MapleStory is the active app.
+
+## Language
+
+The overlay is in English or Korean, following your system language. To choose yourself, use **⋯ → Language / 언어**; it changes right away. Column names in saved files are always in English.
 
 ## Mac
 
@@ -144,12 +150,13 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 | Control | What it does |
 |---|---|
 | **Start session** | Starts a new session. The timer, counting and logging begin when you first gain EXP. On the Mac, the spot label is set automatically to the map you're on, and checked again at your first EXP. It's read from the minimap title (e.g. "The Burnt Land III"). |
-| **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **SESSION ENDED**) and saves a summary. The button then goes back to **Start session**. |
+| **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **ENDED**) and saves a summary. The button then goes back to **Start session**. |
 | **EXP** / **%** | Switches the table and graph between EXP and % of a level. The Mac app remembers your choice. Also **⋯ → Show as % of level**. Mac only for now. |
 | **Update** | Only shown when a new version is out. Shows what's new, with a link to download it. **⋯ → Check for updates…** checks right away. Mac only. |
 | **⋯ → Hide / Show stats** | Hides the stats panel. The button bar stays so you can bring it back. |
 | **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
 | **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
+| **⋯ → Language / 언어** | System default, English or 한국어 (Korean). |
 | **⋯ → Set spot label…** | Sets the label by hand. It's shown on the overlay and saved with the session. On the Mac it overrides the automatic map name, and the next **Start session** detects the map again. |
 | **⋯ → Show summary when a session ends** | Turns the popup after **End session** on or off (Mac only). Sessions are saved either way, and sessions with no EXP never show it. |
 | **⋯ → Restart session (don't save)** | While a session is running, it throws the session away and starts counting again from zero. Otherwise it clears the frozen stats from the last session. |
@@ -168,7 +175,7 @@ Files are only written while a session is running.
 
 If your `summary.csv` was started by version 1.0.0, it keeps its original columns, without the % ones. The `.json` files always have them.
 
-The overlay position, opacity, EXP or % choice and spot label are saved in `settings.json`, next to `sessions/`. From source, both are in the project folder.
+The overlay position, opacity, language, EXP or % choice and spot label are saved in `settings.json`, next to `sessions/`. From source, both are in the project folder.
 
 ## How it works
 
@@ -182,6 +189,7 @@ The overlay position, opacity, EXP or % choice and spot label are saved in `sett
 | `session.py` | Shared by both overlays: the background thread that captures and reads every 2 seconds, saving sessions, and settings. |
 | `tracker.py` | The Mac overlay window, button bar and menus. |
 | `tracker_win.py` | The Windows overlay window, button bar, menus and tray icon. |
+| `i18n.py` | The Korean translations and choosing the language. |
 | `paths.py` | Where sessions, settings and newly learned digits are saved. |
 | `updates.py`, `version.py` | The Mac app's update check, and the version number to raise for each release. |
 | `win_check.py` | What `--calibrate` runs on Windows. |
@@ -189,7 +197,7 @@ The overlay position, opacity, EXP or % choice and spot label are saved in `sett
 Run the tests with:
 
 ```bash
-.venv/bin/python -m unittest test_state test_windows test_updates -v
+.venv/bin/python -m unittest test_state test_windows test_updates test_i18n -v
 ```
 
 ## Troubleshooting

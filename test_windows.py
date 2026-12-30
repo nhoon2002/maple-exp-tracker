@@ -179,6 +179,25 @@ class TestOverlay(unittest.TestCase):
         self.assertEqual(button.text(), "Start session")
         self.assertFalse(self.tracker.running)
 
+    def test_language_switch(self):
+        import i18n
+        import session
+        from PySide6.QtWidgets import QApplication
+        self.addCleanup(i18n.use, "en")
+        self.ctl.set_language("ko")
+        QApplication.processEvents()
+        self.assertEqual(self.ctl.bar.main_button.text(), "측정 시작")
+        texts = [a.text() for a in self.ctl.menu.actions()]
+        self.assertIn("기록 폴더 열기", texts)
+        self.assertIn("Language / 언어", texts)
+        self.assertEqual(session.load_settings()["language"], "ko")
+        self.ctl.bar.main_button.click()
+        self.assertEqual(self.ctl.main_action.text(), "측정 종료")
+        self.ctl.set_language("en")
+        QApplication.processEvents()
+        self.assertEqual(self.ctl.bar.main_button.text(), "End session")  # the session keeps running
+        self.assertEqual([a.text() for a in self.ctl.menu.actions()].count("End session"), 1)
+
     def test_position_and_opacity_are_remembered(self):
         import session
         self.ctl.set_anchor("Top center")

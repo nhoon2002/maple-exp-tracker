@@ -15,6 +15,7 @@ MAC_ASSET = "EXP-Tracker-Mac.zip"
 class Update:
     version: str
     notes: str
+    notes_ko: str
     url: str
 
 
@@ -24,9 +25,9 @@ def parse_version(s):
     return tuple(int(x or 0) for x in m.groups()) if m else None
 
 
-def whats_new(body, limit=900):
-    """The release's "What's new" section as plain text ('' if it has none)."""
-    m = re.search(r"^##\s*What['’]s new\s*$(.*?)(?=^##\s|\Z)", (body or "").replace("\r", ""), re.M | re.S | re.I)
+def whats_new(body, heading=r"What['’]s new", limit=900):
+    """The section of the release notes under `heading`, as plain text ('' if there is none)."""
+    m = re.search(r"^##\s*" + heading + r"\s*$(.*?)(?=^##\s|\Z)", (body or "").replace("\r", ""), re.M | re.S | re.I)
     if not m:
         return ""
     text = re.sub(r"\*\*|`", "", m.group(1))
@@ -43,7 +44,8 @@ def find_update(release, current):
             or not url.startswith(REPO_URL)
             or MAC_ASSET not in [a.get("name") for a in release.get("assets") or []]):
         return None
-    return Update(release["tag_name"].lstrip("v"), whats_new(release.get("body")), url)
+    notes = whats_new(release.get("body"))
+    return Update(release["tag_name"].lstrip("v"), notes, whats_new(release.get("body"), "새로운 기능") or notes, url)
 
 
 def _fetch():
@@ -70,4 +72,4 @@ def outside_applications(app_path, home=None):
     """True if the app runs from Downloads or similar. There, macOS runs a temporary copy that it
     can delete while the app is open, which crashes it."""
     home = home or os.path.expanduser("~")
-    return not app_path.startswith(("/Applications/", os.path.join(home, "Applications") + "/"))
+    return not app_path.startswith(("/Applications/", home + "/Applications/"))

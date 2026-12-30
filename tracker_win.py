@@ -17,7 +17,9 @@ from PySide6.QtWidgets import (
 )
 
 import capture_win as cw
+import i18n
 import session
+from i18n import T
 from session import (
     ANCHOR_NAMES, BAR_GAP, BAR_H, BAR_MIN_OPACITY, OPACITIES, PANEL_H, PANEL_W, Tracker,
     anchor_pos, fmt_clock, fmt_dur, fmt_int, fmt_short, load_settings, save_settings,
@@ -108,14 +110,16 @@ class StatsWindow(QWidget):
         y = 7
         self._box(p, pad, y + 5, 8, 8, STATUS_COLORS.get(tr.status, C_DIM) if running else C_DIM, 4)
         title = tr.spot or "EXP TRACKER"
-        self._text(p, title if len(title) <= 22 else title[:21] + "…", pad + 14, y, 11, C_ACCENT, bold=True)
+        room = 17 if tr.waiting else 22  # "WAITING FOR EXP" needs more space than the timer
+        self._text(p, title if len(title) <= room else title[:room - 1] + "…", pad + 14, y, 11, C_ACCENT, bold=True)
         if not_started or tr.waiting:
-            self._text(p, "WAITING FOR EXP" if tr.waiting else "NOT STARTED", W - pad, y + 1, 10, C_DIM, bold=True, right=True)
+            self._text(p, T("WAITING FOR EXP" if tr.waiting else "NOT STARTED"), W - pad, y + 1, 10, C_DIM,
+                       bold=True, right=True)
         else:
             width = self._text(p, fmt_clock(tr.elapsed() or 0), W - pad, y, 12, C_ENDED if ended else C_TEXT,
                                bold=True, right=True)
             if ended or idle:
-                self._text(p, "ENDED" if ended else "idle", W - pad - width - 6, y + 2, 9,
+                self._text(p, T("ENDED" if ended else "idle"), W - pad - width - 6, y + 2, 9,
                            C_ENDED if ended else C_DIM, bold=ended, right=True)
         y += 18
 
@@ -123,7 +127,7 @@ class StatsWindow(QWidget):
         if exp is not None:
             line = f"{fmt_int(exp)} / {fmt_int(req) if req else '?'}  ({pct:.2f}%)"
         else:
-            line = tr.status_detail or "reading EXP…"
+            line = T(tr.status_detail) if tr.status_detail else T("reading EXP…")
         self._text(p, line, pad, y, 11, C_TEXT)
         y += 16
         bar_w = W - 2 * pad
@@ -131,13 +135,13 @@ class StatsWindow(QWidget):
         if pct is not None:
             self._box(p, pad, y, max(2, bar_w * min(pct, 100) / 100), 5, C_EXP, 2)
         y += 8
-        self._text(p, "Next level in", pad, y, 11, C_DIM)
+        self._text(p, T("Next level in"), pad, y, 11, C_DIM)
         self._text(p, fmt_dur(ttl), W - pad, y, 12, C_ACCENT, bold=True, right=True)
         y += 20
 
         # rates table
         cols = (pad, 118, 186, W - pad)
-        for i, head in enumerate(("Window", "Gained", "/min", "/hr")):
+        for i, head in enumerate((T("Window"), T("Gained"), T("/min"), T("/hr"))):
             self._text(p, head, cols[i], y, 10, C_DIM, right=i > 0)
         y += 14
         for label, gained, per_min in rows:
@@ -145,7 +149,7 @@ class StatsWindow(QWidget):
             if is_session:
                 self._box(p, pad, y + 1, bar_w, 1, C_GRID)
                 y += 3
-            cells = (label, fmt_short(gained), fmt_short(per_min), fmt_short(per_min * 60))
+            cells = (T(label), fmt_short(gained), fmt_short(per_min), fmt_short(per_min * 60))
             for i, cell in enumerate(cells):
                 self._text(p, cell, cols[i], y, 11, C_ACCENT if is_session else C_TEXT, bold=is_session, right=i > 0)
             y += 14
@@ -166,12 +170,13 @@ class StatsWindow(QWidget):
             area.lineTo(pad, y + gh)
             p.fillPath(area, _rgb(170, 225, 60, 0.18))
             p.strokePath(line_path, QPen(C_EXP, 1.5))
-            self._text(p, f"peak {fmt_short(top)}/min", pad + 3, y, 9, C_DIM)
+            self._text(p, T("peak {rate}/min", rate=fmt_short(top)), pad + 3, y, 9, C_DIM)
         else:
-            hint = "press Start session to begin" if not_started else "starts with your first EXP" if tr.waiting else "rate graph fills in every 30s"
+            hint = T("press Start session to begin" if not_started else
+                     "starts with your first EXP" if tr.waiting else "rate graph fills in every 30s")
             self._text(p, hint, pad + 4, y + gh / 2 - 6, 9, C_DIM)
         minutes = min(60, max(1, len(graph) // 2))
-        self._text(p, f"EXP/min · last {minutes} min   ▲{levelups}  ☠{losses}", pad, y + gh + 2, 9, C_DIM)
+        self._text(p, T("{unit}/min · last {n} min", unit="EXP", n=minutes) + f"   ▲{levelups}  ☠{losses}", pad, y + gh + 2, 9, C_DIM)
 
 
 # ---------------------------------------------------------------- button bar
@@ -184,7 +189,7 @@ class ButtonBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(3, 3, 3, 3)
         row.setSpacing(3)
-        self.main_button = QPushButton("Start session")
+        self.main_button = QPushButton(T("Start session"))
         self.main_button.clicked.connect(controller.end_or_start)
         self.more_button = QPushButton("⋯")
         self.more_button.setFixedWidth(40)
@@ -202,7 +207,7 @@ class ButtonBar(QWidget):
                              " font: 600 12px 'Segoe UI'; } QPushButton:pressed { color: #bbbbbb; }")
 
     def set_running(self, running):
-        self.main_button.setText("End session" if running else "Start session")
+        self.main_button.setText(T("End session" if running else "Start session"))
         self._style(self.main_button, "#be372d" if running else "#238c41")  # red to end, green to start
 
     def paintEvent(self, event):
@@ -225,6 +230,7 @@ class Controller:
         self._last_paint = 0
         self.stats = StatsWindow(tracker)
         self.bar = ButtonBar(self)
+        self.menu = QMenu()
         self._build_menu()
         self._apply_opacity()
 
@@ -234,17 +240,23 @@ class Controller:
 
     # --- menu
     def _build_menu(self):
-        m = self.menu = QMenu()
-        self.toggle_action = m.addAction("Hide stats", self.toggle_stats)
-        self._choices(m.addMenu("Overlay position"), ANCHOR_NAMES, self.anchor, str, self.set_anchor)
-        self._choices(m.addMenu("Opacity"), OPACITIES, self.opacity, lambda v: f"{v}%", self.set_opacity)
-        m.addAction("Set spot label…", self.ask_spot)
+        """Also called again to switch language. The tray icon keeps using the same menu."""
+        m = self.menu
+        m.clear()
+        self.toggle_action = m.addAction(T("Hide stats"), self.toggle_stats)
+        self._choices(m.addMenu(T("Overlay position")), ANCHOR_NAMES, self.anchor, T, self.set_anchor)
+        self._choices(m.addMenu(T("Opacity")), OPACITIES, self.opacity, lambda v: f"{v}%", self.set_opacity)
+        names = dict(i18n.CHOICES)
+        saved = self.settings.get("language")
+        self._choices(m.addMenu("Language / 언어"), list(names), saved if saved in ("en", "ko") else "auto",
+                      lambda v: T(names[v]), self.set_language)
+        m.addAction(T("Set spot label…"), self.ask_spot)
         m.addSeparator()
-        self.main_action = m.addAction("Start session", self.end_or_start)
-        m.addAction("Restart session (don't save)", self.restart_session)
-        m.addAction("Open sessions folder", self.open_sessions)
+        self.main_action = m.addAction(T("Start session"), self.end_or_start)
+        m.addAction(T("Restart session (don't save)"), self.restart_session)
+        m.addAction(T("Open sessions folder"), self.open_sessions)
         m.addSeparator()
-        m.addAction(f"Quit {APP_NAME}", QApplication.quit)
+        m.addAction(T("Quit EXP Tracker"), QApplication.quit)
 
     @staticmethod
     def _choices(menu, values, current, label, on_pick):
@@ -269,7 +281,7 @@ class Controller:
     # --- actions
     def toggle_stats(self):
         self.stats_hidden = not self.stats_hidden
-        self.toggle_action.setText("Show stats" if self.stats_hidden else "Hide stats")
+        self._sync_buttons()
 
     def _remember(self, key, value):
         self.settings[key] = value
@@ -278,6 +290,15 @@ class Controller:
     def set_anchor(self, name):
         self.anchor = name
         self._remember("anchor", name)
+
+    def set_language(self, code):
+        self._remember("language", code)
+        i18n.use(code)
+
+        def redo():
+            self._build_menu()
+            self._sync_buttons()
+        QTimer.singleShot(0, redo)  # not while the menu being replaced is still handling the click
 
     def set_opacity(self, pct):
         self.opacity = pct
@@ -289,16 +310,21 @@ class Controller:
         self.bar.setWindowOpacity(max(self.opacity, BAR_MIN_OPACITY) / 100)
 
     def ask_spot(self):
-        text, ok = QInputDialog.getText(None, "Farming spot label", "Shown on the overlay and saved with the session.",
-                                        text=self.tracker.spot, flags=Qt.WindowStaysOnTopHint)
-        if ok:
-            self.tracker.set_spot(text.strip())
+        ask = QInputDialog(None, Qt.WindowStaysOnTopHint)
+        ask.setWindowTitle(T("Farming spot label"))
+        ask.setLabelText(T("Shown on the overlay and saved with the session."))
+        ask.setTextValue(self.tracker.spot)
+        ask.setOkButtonText(T("OK"))
+        ask.setCancelButtonText(T("Cancel"))
+        if ask.exec():
+            self.tracker.set_spot(ask.textValue().strip())
             self._remember("spot", self.tracker.spot)
         self._refocus_game()
 
     def _sync_buttons(self):
         self.bar.set_running(self.tracker.running)
         self.main_action.setText(self.bar.main_button.text())
+        self.toggle_action.setText(T("Show stats" if self.stats_hidden else "Hide stats"))
         self.stats.update()
 
     def restart_session(self):
@@ -316,19 +342,21 @@ class Controller:
 
     def show_summary(self, s):
         if not s:
-            title, body = "Session ended", "No EXP was gained, so nothing was saved."
+            title, body = T("Session ended"), T("No EXP was gained, so nothing was saved.")
         else:
             best = s["best_5min_exp_per_min"]
-            title = "Session saved" + (f" — {s['spot']}" if s["spot"] else "")
-            body = (f"Duration: {fmt_dur(s['duration_s'])}  (active {fmt_dur(s['active_s'])})\n"
-                    f"EXP gained: {fmt_int(s['exp_gained'])}\n"
-                    f"Average: {fmt_int(s['exp_per_min'])}/min · {fmt_int(s['exp_per_hr'])}/hr\n"
-                    + (f"Best 5 min: {fmt_int(best)}/min\n" if best is not None else "")
-                    + f"Level-ups: {s['levelups']}   Deaths: {s['deaths']}")
+            title = T("Session saved") + (f" — {s['spot']}" if s["spot"] else "")
+            body = (T("Duration: {total}  (active {active})", total=fmt_dur(s["duration_s"]), active=fmt_dur(s["active_s"])) + "\n"
+                    + T("EXP gained: {exp}", exp=fmt_int(s["exp_gained"])) + "\n"
+                    + T("Average: {per_min}/min · {per_hr}/hr", per_min=fmt_int(s["exp_per_min"]),
+                        per_hr=fmt_int(s["exp_per_hr"])) + "\n"
+                    + (T("Best 5 min: {rate}/min", rate=fmt_int(best)) + "\n" if best is not None else "")
+                    + T("Level-ups: {ups}   Deaths: {deaths}", ups=s["levelups"], deaths=s["deaths"]))
         box = QMessageBox(QMessageBox.NoIcon, APP_NAME, title, QMessageBox.Ok)
         box.setWindowFlag(Qt.WindowStaysOnTopHint)
         box.setInformativeText(body)
-        folder = box.addButton("Open sessions folder", QMessageBox.ActionRole)
+        box.button(QMessageBox.Ok).setText(T("OK"))
+        folder = box.addButton(T("Open sessions folder"), QMessageBox.ActionRole)
         box.exec()
         if box.clickedButton() is folder:
             self.open_sessions()
@@ -405,6 +433,7 @@ def main():
         return
     if sys.stdout is None:  # the packaged app has no console
         sys.stdout = sys.stderr = open(os.path.join(session.DATA_DIR, "tracker.log"), "w", encoding="utf-8", buffering=1)
+    i18n.use(load_settings().get("language"))
     cw.set_dpi_aware()
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
