@@ -5,6 +5,7 @@ import glob
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -12,13 +13,23 @@ sys.path.insert(0, ROOT)
 import capture_win as cw  # noqa: E402
 
 GAME = """
-import sys, tkinter as t
+import os, sys, tkinter as t
 from PIL import Image, ImageTk
 sys.path.insert(0, sys.argv[1])
 import capture_win; capture_win.set_dpi_aware()
 r = t.Tk(); r.title("MapleStory"); r.geometry("900x650+20+20"); r.configure(bg="#5a96c8")
-img = ImageTk.PhotoImage(Image.open(sys.argv[1] + "/fixtures/win_hud_156988_48.42.png"))
-t.Label(r, image=img, bd=0).place(x=450 + 54, y=650 - 35)
+strip = Image.open(sys.argv[1] + "/fixtures/win_hud_156988_48.42.png")
+img = ImageTk.PhotoImage(strip)
+label = t.Label(r, image=img, bd=0)
+label.place(x=450 + 54, y=650 - 35)
+strip.paste(strip.crop((35, 7, 40, 14)), (47, 7))  # the 9 over the last 8: 156,989
+gained = ImageTk.PhotoImage(strip)
+def gain():
+    if os.path.exists(sys.argv[2]):
+        label.configure(image=gained)
+    else:
+        r.after(200, gain)
+gain()
 r.after(120000, r.destroy); r.after(200, r.focus_force); r.mainloop()
 """
 user32 = ctypes.windll.user32
@@ -46,7 +57,8 @@ def key(code):
 
 cw.set_dpi_aware()
 data = os.path.join(os.environ["LOCALAPPDATA"], "EXP Tracker")
-game = subprocess.Popen([sys.executable, "-c", GAME, ROOT])
+gain_flag = os.path.join(tempfile.mkdtemp(), "gain")  # the game gains 1 EXP once this file exists
+game = subprocess.Popen([sys.executable, "-c", GAME, ROOT, gain_flag])
 time.sleep(4)
 app = subprocess.Popen([sys.argv[1]])
 try:
@@ -61,24 +73,30 @@ try:
     time.sleep(3)
     shot("2_running")
     assert cw.foreground_pid() == pid, "clicking the button took focus from the game"
-    logs = glob.glob(os.path.join(data, "sessions", "*.csv"))
+    sessions = os.path.join(data, "sessions", "*.csv")
+    assert not glob.glob(sessions), "the session started before any EXP was gained"
+    open(gain_flag, "w").close()
+    time.sleep(6)
+    shot("3_first_exp")
+    logs = glob.glob(sessions)
     assert logs, "no session log"
     with open(logs[0], encoding="utf-8") as f:
         text = f.read()
     print(text)
-    assert "156988,48.42,baseline" in text
+    assert "156988,48.42,baseline,0,0" in text
+    assert "156989,48.42,ok,1,1" in text
 
     click(panel_x + 245, bar_y + 16)  # the "..." menu
-    shot("3_menu")
+    shot("4_menu")
     click(area["X"] + 60, area["Y"] + 500)  # clicking the game closes it
-    shot("4_menu_closed")
+    shot("5_menu_closed")
     assert cw.foreground_pid() == pid, "the game did not get focus back"
     click(panel_x + 245, bar_y + 16)
     key(0x26)  # Up: last item, Quit
     key(0x0D)  # Enter
     assert app.wait(timeout=10) == 0
 finally:
-    shot("5_end")
+    shot("6_end")
     for proc in (app, game):
         if proc.poll() is None:
             proc.kill()
