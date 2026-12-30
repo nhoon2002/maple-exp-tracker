@@ -5,6 +5,7 @@ A small overlay for **MapleStory Classic World**. It runs on macOS and Windows. 
 It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 seconds and shows:
 
 - **EXP gained and EXP/min and EXP/hr** over the last 1, 5, 10 and 30 minutes, the last hour, and the whole session.
+- **EXP or % of a level.** Press the **EXP** button under the overlay to switch the table and graph to percent, such as 1.08%/min and 64.83%/hr. Going from 98% to 3% of the next level counts as 5%.
 - **A session timer** in the top-right corner. It starts when you press **Start session** and freezes when you end it. It shows "idle" while you're not gaining EXP.
 - **Time to next level**, based on your last 5 minutes.
 - **Your current EXP out of the EXP needed for this level**, with a progress bar.
@@ -20,16 +21,18 @@ For Macs with Apple Silicon (M1 or newer). You don't need Python or Terminal. On
 
 ### Install
 
-1. Get **EXP-Tracker-Mac.zip**, double-click it, and drag **EXP Tracker** into your **Applications** folder.
-2. Open it. It isn't signed with an Apple developer account, so macOS blocks it the first time. Close the message, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+1. Download [**EXP-Tracker-Mac.zip**](https://github.com/nhoon2002/maple-exp-tracker/releases/latest/download/EXP-Tracker-Mac.zip), double-click it, and drag **EXP Tracker** into your **Applications** folder. Do this before you open it.
+2. Open it from Applications. It isn't signed with an Apple developer account, so macOS blocks it the first time. Click **Done** (not **Move to Trash**), go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 3. It asks for Screen Recording permission, which it needs to read the EXP number. Click **Open System Settings**, turn on **EXP Tracker** under **Screen & System Audio Recording**, then quit and open the app again.
 4. Open MapleStory in **windowed mode** and click into it. The overlay appears at the top right.
 
-There's no Dock icon while it's running. Quit with **⋯ → Quit EXP Tracker**.
+The overlay only shows while the game is in front. Click the Dock icon to check that the tracker is running. Quit from the Dock, or with **⋯ → Quit EXP Tracker**.
 
 ### Updating
 
-Quit the tracker and replace the app in Applications with the new one. Your sessions and settings are kept, because they are saved separately in `~/Library/Application Support/EXP Tracker` (or use **⋯ → Open sessions folder**).
+The app checks GitHub for a new version when it opens and once a day. When there is one, a blue **Update** button appears under the overlay. (Version 1.0.0 doesn't check, so update that one by hand.)
+
+Quit the tracker first, then replace the app in Applications with the new one. Your sessions and settings are kept, because they are saved separately in `~/Library/Application Support/EXP Tracker` (or use **⋯ → Open sessions folder**).
 
 macOS treats each version as a new app, so you may have to repeat steps 2 and 3. If EXP Tracker is already turned on under Screen Recording but it still asks, select it there, remove it with the **−** button, and open the app again.
 
@@ -52,6 +55,7 @@ To update, replace the folder with the new one. Your sessions and settings are k
 
 ### What's different from the Mac
 
+- **There's no % view or update check yet.**
 - **The map name isn't detected.** Starting a session doesn't set the spot label on Windows. Type it with **⋯ → Set spot label…** before you start; it stays until you change it.
 - **The same menu is on the tray icon**, next to the clock.
 - **The EXP numbers have to be visible.** If another window covers them, reading pauses, and EXP earned meanwhile is added at the next reading. To keep reading while they're covered, quit the tracker, then right-click `EXP Tracker.exe` and choose **Run as administrator**. MapleStory runs as administrator, and Windows only lets other administrator programs capture its window. Reading always pauses while the game is minimised.
@@ -141,6 +145,8 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 |---|---|
 | **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. On the Mac, the spot label is set automatically to the current map, read from the minimap title (e.g. "The Burnt Land III"). |
 | **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **SESSION ENDED**) and saves a summary. The button then goes back to **Start session**. |
+| **EXP** / **%** | Switches the table and graph between EXP and % of a level. The Mac app remembers your choice. Also **⋯ → Show as % of level**. Mac only for now. |
+| **Update** | Only shown when a new version is out. Shows what's new, with a link to download it. **⋯ → Check for updates…** checks right away. Mac only. |
 | **⋯ → Hide / Show stats** | Hides the stats panel. The button bar stays so you can bring it back. |
 | **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
 | **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
@@ -156,10 +162,12 @@ The same menu is also in the macOS menu bar as **EXP**. On a MacBook with a notc
 Files are only written while a session is running.
 
 - `YYYYMMDD-HHMMSS.csv`: every EXP reading in the session, with its time, EXP, %, what kind of reading it was, EXP gained and the running total.
-- `YYYYMMDD-HHMMSS.json`: the summary written when the session ends. It has the duration, active time, EXP gained, EXP/min and /hr, best 5-minute rate, level-ups, deaths and spot label.
+- `YYYYMMDD-HHMMSS.json`: the summary written when the session ends. It has the duration, active time, EXP gained, EXP/min and /hr, the same gain in % of a level, best 5-minute rate, level-ups, deaths and spot label.
 - `summary.csv`: one row per ended session, for comparing farming spots in a spreadsheet.
 
-The overlay position, opacity and spot label are saved in `settings.json`, next to `sessions/`. From source, both are in the project folder.
+If your `summary.csv` was started by version 1.0.0, it keeps its original columns, without the % ones. The `.json` files always have them.
+
+The overlay position, opacity, EXP or % choice and spot label are saved in `settings.json`, next to `sessions/`. From source, both are in the project folder.
 
 ## How it works
 
@@ -174,12 +182,13 @@ The overlay position, opacity and spot label are saved in `settings.json`, next 
 | `tracker.py` | The Mac overlay window, button bar and menus. |
 | `tracker_win.py` | The Windows overlay window, button bar, menus and tray icon. |
 | `paths.py` | Where sessions, settings and newly learned digits are saved. |
+| `updates.py`, `version.py` | The Mac app's update check, and the version number to raise for each release. |
 | `win_check.py` | What `--calibrate` runs on Windows. |
 
 Run the tests with:
 
 ```bash
-.venv/bin/python -m unittest test_state test_windows -v
+.venv/bin/python -m unittest test_state test_windows test_updates -v
 ```
 
 ## Troubleshooting

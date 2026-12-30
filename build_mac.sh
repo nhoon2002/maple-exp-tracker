@@ -12,8 +12,9 @@ mkdir -p build
 "$PY" -m PyInstaller --noconfirm --onedir --windowed --name "EXP Tracker" --icon build/AppIcon.icns \
   --osx-bundle-identifier io.github.nhoon2002.exp-tracker --add-data "templates.json:." tracker.py
 
-# No Dock icon while running: it's an overlay with a menu bar item.
-plutil -replace LSUIElement -bool true "$APP/Contents/Info.plist"
+VERSION="$("$PY" -c 'from version import VERSION; print(VERSION)')"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"  # editing Info.plist broke the signature
 codesign --verify --deep --strict "$APP"
 

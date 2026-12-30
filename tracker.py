@@ -10,6 +10,7 @@ import atexit
 import os
 import signal
 import sys
+import threading
 import time
 
 import objc
@@ -22,6 +23,7 @@ from AppKit import (
     NSApp,
     NSApplication,
     NSApplicationActivationPolicyAccessory,
+    NSApplicationActivationPolicyRegular,
     NSBackingStoreBuffered,
     NSBezierPath,
     NSColor,
@@ -37,23 +39,29 @@ from AppKit import (
     NSTextField,
     NSVariableStatusItemLength,
     NSView,
+    NSWindow,
     NSWindowCollectionBehaviorCanJoinAllSpaces,
     NSWindowCollectionBehaviorFullScreenAuxiliary,
     NSWindowCollectionBehaviorStationary,
     NSWindowStyleMaskBorderless,
+    NSWindowStyleMaskClosable,
     NSWindowStyleMaskNonactivatingPanel,
+    NSWindowStyleMaskTitled,
     NSWorkspace,
     NSFloatingWindowLevel,
 )
-from Foundation import NSObject, NSString, NSTimer
+from Foundation import NSURL, NSObject, NSString, NSTimer
 from PyObjCTools import AppHelper
 
 import capture
 import ocr
+import updates
 from session import (
     ANCHOR_NAMES, BAR_GAP, BAR_H, BAR_MIN_OPACITY, DATA_DIR, OPACITIES, PANEL_H, PANEL_W, SESSIONS_DIR,
-    Tracker, anchor_pos, fmt_clock, fmt_dur, fmt_int, fmt_short, load_settings, save_settings,
+    Tracker, anchor_pos, fmt_clock, fmt_dur, fmt_int, fmt_pct, fmt_short, load_settings,
+    save_settings,
 )
+from version import VERSION
 
 FROZEN = getattr(sys, "frozen", False)  # running as the packaged EXP Tracker.app
 
@@ -93,6 +101,7 @@ class OverlayView(NSView):
         if self is None:
             return None
         self.tracker = None
+        self.percent = False  # show the table and graph in % of a level instead of EXP
         return self
 
     def isFlipped(self):
@@ -114,15 +123,16 @@ class OverlayView(NSView):
         with tr.lock:
             st = tr.state
             exp, pct, req = st.exp, st.pct, st.req
-            rows = st.window_stats(now)
+            rows = st.window_stats(now, self.percent)
             ttl = st.time_to_level(now) if running else None
-            graph = st.graph(now)
+            graph = st.graph(now, percent=self.percent)
             idle, levelups, losses = st.idle, st.levelups, st.losses
             if not running and tr.preview:  # live EXP even when no session is counting
                 exp, pct = tr.preview
                 if req is None and pct >= 5:
                     req = exp * 100.0 / pct
 
+        fmt = fmt_pct if self.percent else fmt_short
         pad = 10
         y = 8
         # status dot + title
@@ -185,9 +195,9 @@ class OverlayView(NSView):
                 y += 3
             a = _attrs(11, C_ACCENT if is_sess else C_TEXT, 0.5 if is_sess else 0.0)
             draw_text(label, cols[0], y, a)
-            draw_text(fmt_short(gained), cols[1], y, a, right=True)
-            draw_text(fmt_short(per_min), cols[2], y, a, right=True)
-            draw_text(fmt_short(per_min * 60), cols[3], y, a, right=True)
+            draw_text(fmt(gained), cols[1], y, a, right=True)
+            draw_text(fmt(per_min), cols[2], y, a, right=True)
+            draw_text(fmt(per_min * 60), cols[3], y, a, right=True)
             y += 14
         y += 4
 
@@ -197,7 +207,7 @@ class OverlayView(NSView):
         _rgb(255, 255, 255, 0.05).set()
         NSBezierPath.fillRect_(NSMakeRect(gx0, y, gw, gh))
         if len(graph) >= 2:
-            mx = max(max(graph), 1)
+            mx = max(max(graph), 0.01 if self.percent else 1)
             n = len(graph)
             step = gw / max(n - 1, 1)
             path = NSBezierPath.bezierPath()
@@ -214,12 +224,12 @@ class OverlayView(NSView):
             C_EXP.set()
             path.setLineWidth_(1.5)
             path.stroke()
-            draw_text(f"peak {fmt_short(mx)}/min", gx0 + 3, y + 1, _attrs(9, C_DIM))
+            draw_text(f"peak {fmt(mx)}/min", gx0 + 3, y + 1, _attrs(9, C_DIM))
         else:
             hint = "press Start session to begin" if not_started else "rate graph fills in every 30s"
             draw_text(hint, gx0 + 4, y + gh / 2 - 6, _attrs(9, C_DIM, mono=False))
         y += gh + 4
-        foot = f"EXP/min · last {min(60, max(1, len(graph) // 2))} min   ▲{levelups}  ☠{losses}"
+        foot = f"{'%' if self.percent else 'EXP'}/min · last {min(60, max(1, len(graph) // 2))} min   ▲{levelups}  ☠{losses}"
         draw_text(foot, pad, y, _attrs(9, C_DIM))
 
 
@@ -245,6 +255,8 @@ class Controller(NSObject):
         self.tracker.on_spot_change = self._remember_spot
         self._win_cache = None
         self._last_redraw = 0
+        self.update = None           # a newer version the user hasn't skipped
+        self.status_window = None
         return self
 
     # --- setup
@@ -265,6 +277,7 @@ class Controller(NSObject):
                                      | NSWindowCollectionBehaviorStationary)
         view = OverlayView.alloc().initWithFrame_(NSMakeRect(0, 0, PANEL_W, PANEL_H))
         view.tracker = self.tracker
+        view.percent = self.settings.get("unit") == "percent"
         panel.setContentView_(view)
         self.panel, self.view = panel, view
 
@@ -281,12 +294,11 @@ class Controller(NSObject):
         bar.setCollectionBehavior_(panel.collectionBehavior())
         bar.setAppearance_(NSAppearance.appearanceNamed_("NSAppearanceNameDarkAqua"))
         content = BarView.alloc().initWithFrame_(NSMakeRect(0, 0, PANEL_W, BAR_H))
-        more_w, inset = 40, 3
-        bh = BAR_H - 2 * inset
-        self.end_btn = self._button(content, "Start session", "endOrStart:",
-                                    NSMakeRect(inset, inset, PANEL_W - more_w - 3 * inset, bh))
-        self.more_btn = self._button(content, "⋯", "showMenu:",
-                                     NSMakeRect(PANEL_W - more_w - inset, inset, more_w, bh))
+        self.end_btn = self._button(content, "Start session", "endOrStart:")
+        self.update_btn = self._button(content, "Update", "showUpdate:")
+        self.unit_btn = self._button(content, "EXP", "toggleUnit:")
+        self.more_btn = self._button(content, "⋯", "showMenu:")
+        self._layout_bar()
         bar.setContentView_(content)
         self.bar = bar
 
@@ -296,10 +308,10 @@ class Controller(NSObject):
         NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(0.1, self, "tick:", None, True)
 
     @objc.python_method
-    def _button(self, parent, title, action, frame):
+    def _button(self, parent, title, action):
         # Flat, self-coloured buttons: system button tints only show in the active window,
         # and this overlay is never the active window.
-        b = NSButton.alloc().initWithFrame_(frame)
+        b = NSButton.alloc().init()
         b.setBordered_(False)
         b.setWantsLayer_(True)
         b.layer().setCornerRadius_(6)
@@ -308,6 +320,18 @@ class Controller(NSObject):
         b.setAction_(action)
         parent.addSubview_(b)
         return b
+
+    @objc.python_method
+    def _layout_bar(self):
+        """Fixed-size buttons from the right; Start/End session gets the rest."""
+        inset, h = 3, BAR_H - 6
+        x = PANEL_W
+        self.update_btn.setHidden_(self.update is None)
+        for b, w in ((self.more_btn, 34), (self.unit_btn, 40), (self.update_btn, 58)):
+            if not b.isHidden():
+                x -= w + inset
+                b.setFrame_(NSMakeRect(x, inset, w, h))
+        self.end_btn.setFrame_(NSMakeRect(inset, inset, x - 2 * inset, h))
 
     @objc.python_method
     def _style_button(self, b, title, color):
@@ -327,6 +351,13 @@ class Controller(NSObject):
         # green to start, red to end
         self._style_button(self.end_btn, title, _rgb(190, 55, 45) if self.tracker.running else _rgb(35, 140, 65))
         self.toggle_item.setTitle_("Show stats" if self.user_hidden else "Hide stats")
+        self._style_button(self.unit_btn, "%" if self.view.percent else "EXP", _rgb(70, 70, 82))
+        self.unit_item.setState_(1 if self.view.percent else 0)
+        self._style_button(self.update_btn, "Update", _rgb(40, 105, 200))
+        self.update_item.setHidden_(self.update is None)
+        if self.update:
+            self.update_item.setTitle_(f"Update available: {self.update.version}")
+        self._layout_bar()
         self.view.setNeedsDisplay_(True)
 
     @objc.python_method
@@ -334,7 +365,9 @@ class Controller(NSObject):
         self.status_item = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
         self.status_item.button().setTitle_("EXP")
         menu = NSMenu.alloc().init()
+        self.update_item = self._item(menu, "Update available", "showUpdate:")
         self.toggle_item = self._item(menu, "Hide stats", "toggle:")
+        self.unit_item = self._item(menu, "Show as % of level", "toggleUnit:")
         pos = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Overlay position", None, "")
         sub = NSMenu.alloc().init()
         self.anchor_items = {}
@@ -360,9 +393,19 @@ class Controller(NSObject):
         self._item(menu, "Restart session (don't save)", "resetSession:")
         self._item(menu, "Open sessions folder", "openSessions:")
         menu.addItem_(NSMenuItem.separatorItem())
+        self._item(menu, "Check for updates…", "checkForUpdates:")
         self._item(menu, "Quit EXP Tracker", "quit:")
         self.status_item.setMenu_(menu)
         self.menu = menu
+
+        # The menu at the top of the screen, used while EXP Tracker itself is in front.
+        main_menu, top, app_menu = NSMenu.alloc().init(), NSMenuItem.alloc().init(), NSMenu.alloc().init()
+        self._item(app_menu, "Check for updates…", "checkForUpdates:")
+        app_menu.addItem_(NSMenuItem.separatorItem())
+        self._item(app_menu, "Quit EXP Tracker", "quit:").setKeyEquivalent_("q")
+        top.setSubmenu_(app_menu)
+        main_menu.addItem_(top)
+        NSApp.setMainMenu_(main_menu)
 
     @objc.python_method
     def _item(self, menu, title, action):
@@ -371,7 +414,116 @@ class Controller(NSObject):
         menu.addItem_(it)
         return it
 
+    # --- Dock icon
+    def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+        self.show_status()
+        return False
+
+    def applicationWillTerminate_(self, note):
+        # Quit from the Dock, log out or shut down: save the running session, like our own Quit.
+        self.tracker.end_if_active()
+
+    @objc.python_method
+    def show_status(self):
+        """Say that the app is running, since the overlay only shows while the game is in front.
+        A plain window, not an alert: an alert would stop the overlay until it was closed."""
+        if self.status_window is None:
+            w, h = 400, 150
+            win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+                NSMakeRect(0, 0, w, h), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
+                NSBackingStoreBuffered, False)
+            win.setReleasedWhenClosed_(False)
+            win.setTitle_("EXP Tracker")
+            head = NSTextField.labelWithString_("EXP Tracker is running")
+            head.setFont_(NSFont.systemFontOfSize_weight_(15, 0.4))
+            head.setFrame_(NSMakeRect(20, h - 42, w - 40, 22))
+            self.status_text = NSTextField.wrappingLabelWithString_("")
+            self.status_text.setFrame_(NSMakeRect(20, 52, w - 40, 52))
+            ok = NSButton.buttonWithTitle_target_action_("OK", win, "performClose:")
+            ok.setFrame_(NSMakeRect(w - 100, 12, 84, 30))
+            ok.setKeyEquivalent_("\r")
+            for v in (head, self.status_text, ok):
+                win.contentView().addSubview_(v)
+            win.center()
+            self.status_window = win
+        self.status_text.setStringValue_(
+            "Click into MapleStory to see the overlay. It hides while another app is in front."
+            if self.tracker.wid else
+            "Open MapleStory in windowed mode and click into the game. "
+            "The overlay appears on the game window.")
+        NSApp.activateIgnoringOtherApps_(True)
+        self.status_window.makeKeyAndOrderFront_(None)
+
+    # --- updates
+    @objc.python_method
+    def start_update_checks(self):
+        self._check_updates(manual=False)
+        NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            24 * 3600, self, "dailyCheck:", None, True)
+
+    def dailyCheck_(self, timer):
+        self._check_updates(manual=False)
+
+    def checkForUpdates_(self, sender):
+        self._check_updates(manual=True)
+
+    @objc.python_method
+    def _check_updates(self, manual):
+        def work():
+            ok, found = updates.check(VERSION)
+            AppHelper.callAfter(self._update_checked, ok, found, manual)
+        threading.Thread(target=work, daemon=True).start()
+
+    @objc.python_method
+    def _update_checked(self, ok, found, manual):
+        if ok:
+            skipped = found is not None and found.version == self.settings.get("skip_version")
+            self.update = None if skipped and not manual else found
+            self._sync_titles()
+        if not manual:
+            return  # just the Update button: never pop up over the game
+        if found:
+            self.showUpdate_(None)
+            return
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("You're up to date" if ok else "Couldn't check for updates")
+        alert.setInformativeText_(f"EXP Tracker {VERSION} is the latest version." if ok else
+                                  "GitHub couldn't be reached. Check your internet connection and try again.")
+        NSApp.activateIgnoringOtherApps_(True)
+        alert.runModal()
+        self._reactivate_game()
+
+    def showUpdate_(self, sender):
+        u = self.update
+        if u is None:
+            return
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(f"EXP Tracker {u.version} is available")
+        alert.setInformativeText_(
+            f"You have {VERSION}.\n\n" + (f"What's new:\n{u.notes}\n\n" if u.notes else "")
+            + "Download opens the release page. Quit EXP Tracker before you replace it in Applications. "
+              "Your sessions and settings are kept.")
+        for title in ("Download", "Later", "Skip this version"):
+            alert.addButtonWithTitle_(title)
+        NSApp.activateIgnoringOtherApps_(True)
+        choice = alert.runModal()
+        if choice == 1000:
+            NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(u.url))
+            return
+        if choice == 1002:
+            self.settings["skip_version"] = u.version
+            save_settings(self.settings)
+            self.update = None
+            self._sync_titles()
+        self._reactivate_game()
+
     # --- menu actions
+    def toggleUnit_(self, sender):
+        self.view.percent = not self.view.percent
+        self.settings["unit"] = "percent" if self.view.percent else "exp"
+        save_settings(self.settings)
+        self._sync_titles()
+
     def toggle_(self, sender):
         self.user_hidden = not self.user_hidden
         self._sync_titles()
@@ -443,8 +595,8 @@ class Controller(NSObject):
             alert.setMessageText_("Session saved" + (f" — {s['spot']}" if s["spot"] else ""))
             alert.setInformativeText_(
                 f"Duration: {fmt_dur(s['duration_s'])}  (active {fmt_dur(s['active_s'])})\n"
-                f"EXP gained: {fmt_int(s['exp_gained'])}\n"
-                f"Average: {fmt_int(s['exp_per_min'])}/min · {fmt_int(s['exp_per_hr'])}/hr\n"
+                f"EXP gained: {fmt_int(s['exp_gained'])}  ({fmt_pct(s['pct_gained'])})\n"
+                f"Average: {fmt_int(s['exp_per_min'])}/min · {fmt_int(s['exp_per_hr'])}/hr  ({fmt_pct(s['pct_per_hr'])}/hr)\n"
                 + (f"Best 5 min: {fmt_int(best)}/min\n" if best is not None else "")
                 + f"Level-ups: {s['levelups']}   Deaths: {s['deaths']}\n\n"
                 f"Saved to sessions/{os.path.splitext(s['log'])[0]}.json and sessions/summary.csv")
@@ -487,6 +639,9 @@ class Controller(NSObject):
                     self.bar.setLevel_(want)
         front = NSWorkspace.sharedWorkspace().frontmostApplication()
         game_front = front is not None and pid is not None and front.processIdentifier() == pid
+
+        if game_front and self.status_window is not None and self.status_window.isVisible():
+            self.status_window.orderOut_(None)
 
         # Our own menus/alerts are up: keep showing (we're frontmost briefly while the bar's menu is open).
         ours = front is not None and front.processIdentifier() == os.getpid()
@@ -575,10 +730,25 @@ def ensure_screen_permission():
     alert.addButtonWithTitle_("Quit")
     NSApp.activateIgnoringOtherApps_(True)
     if alert.runModal() == 1000:
-        from AppKit import NSURL
         NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"))
     return False
+
+
+def ok_to_run_from_here():
+    """Ask for the app to be moved to Applications first (see updates.outside_applications)."""
+    from Foundation import NSBundle
+    if not updates.outside_applications(str(NSBundle.mainBundle().bundlePath())):
+        return True
+    alert = NSAlert.alloc().init()
+    alert.setMessageText_("Move EXP Tracker to your Applications folder")
+    alert.setInformativeText_(
+        "It isn't running from Applications, so macOS may close it without warning.\n\n"
+        "Quit, drag EXP Tracker into Applications in Finder, then open it from there.")
+    alert.addButtonWithTitle_("Quit")
+    alert.addButtonWithTitle_("Open anyway")
+    NSApp.activateIgnoringOtherApps_(True)
+    return alert.runModal() == 1001
 
 
 def main():
@@ -586,7 +756,12 @@ def main():
     ap.add_argument("--interval", type=float, default=2.0, help="seconds between reads (default 2)")
     ap.add_argument("--calibrate", action="store_true", help="capture once and save debug images")
     ap.add_argument("--check", metavar="IMAGE", help="read a saved EXP strip image and exit")
+    ap.add_argument("--check-updates", action="store_true", help="say whether a newer version is out, and exit")
     args = ap.parse_args()
+    if args.check_updates:
+        ok, found = updates.check(VERSION)
+        print(f"{VERSION}: " + (f"{found.version} is available" if found else "up to date" if ok else "check failed"))
+        sys.exit(0 if ok else 2)
     if args.check:
         sys.exit(check(args.check))
     if args.calibrate:
@@ -595,13 +770,17 @@ def main():
         sys.stdout = sys.stderr = open(os.path.join(DATA_DIR, "tracker.log"), "w", encoding="utf-8", buffering=1)
 
     app = NSApplication.sharedApplication()
-    app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+    # The app has a Dock icon, so people can see it's open. From source there's only the menu bar item.
+    app.setActivationPolicy_(NSApplicationActivationPolicyRegular if FROZEN else NSApplicationActivationPolicyAccessory)
+    if FROZEN and not ok_to_run_from_here():
+        return
     if not ensure_screen_permission():
         return
     tracker = Tracker(args.interval)
     atexit.register(tracker.end_if_active)  # Ctrl-C / quit saves the running session
     ctl = Controller.alloc().initWithTracker_(tracker)
     ctl.setup()
+    app.setDelegate_(ctl)
     tracker.start()
     def _quit_signal(signum, frame):
         # Ctrl-C / kill: save the running session, then quit.
@@ -611,6 +790,9 @@ def main():
 
     signal.signal(signal.SIGINT, _quit_signal)
     signal.signal(signal.SIGTERM, _quit_signal)
+    if FROZEN:
+        ctl.show_status()
+        ctl.start_update_checks()
     print("EXP tracker running. Use the buttons under the overlay (or the 'EXP' menu-bar item). Ctrl-C to quit.")
     AppHelper.runEventLoop()
 

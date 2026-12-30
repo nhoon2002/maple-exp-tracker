@@ -57,6 +57,12 @@ def fmt_short(n):
     return f"{n:,.0f}"
 
 
+def fmt_pct(n):
+    """Percent of a level. Same 2 decimals as the game, until it gets too wide for the table."""
+    n = round(float(n), 2) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return f"{n:.1f}%" if abs(n) >= 1000 else f"{n:.2f}%"
+
+
 def fmt_clock(sec):
     """Stopwatch style: 4:07, 12:34, 1:02:03."""
     sec = int(sec)
@@ -185,10 +191,13 @@ class Tracker:
         with open(base + ".json", "w") as f:
             json.dump(summary, f, indent=1)
         index = os.path.join(SESSIONS_DIR, "summary.csv")
-        new = not os.path.exists(index)
+        columns = None
+        if os.path.exists(index):  # keep the columns it was started with, so rows stay aligned
+            with open(index, newline="", encoding="utf-8") as f:
+                columns = next(csv.reader(f), None)
         with open(index, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=list(summary.keys()))
-            if new:
+            w = csv.DictWriter(f, fieldnames=columns or list(summary.keys()), extrasaction="ignore")
+            if not columns:
                 w.writeheader()
             w.writerow(summary)
         self._close_csv()

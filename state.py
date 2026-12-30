@@ -49,7 +49,9 @@ class ExpState:
         self.levelups = 0
         self.losses = 0
         self.active = 0.0            # seconds counted as "farming" (excludes idle)
+        self.pct_total = 0.0         # same as total, in % of a level (a level-up counts 98% -> 3% as 5%)
         self.samples = []            # (t, total), whole session
+        self.pct_samples = []        # (t, pct_total), same times
         self.sample_t = []           # sample times, for bisect
         self.first = None            # (exp, pct) at session start
         self.pending = None          # rejected reading waiting for confirmation
@@ -98,7 +100,7 @@ class ExpState:
         self.last_status = st
         return st
 
-    def _record(self, t, gained):
+    def _record(self, t, gained, pct_gained):
         if self.last_t is not None:
             dt = t - self.last_t
             if gained > 0 or (self.last_gain_t is not None and t - self.last_gain_t <= IDLE_AFTER):
@@ -106,17 +108,23 @@ class ExpState:
         if gained > 0:
             self.last_gain_t = t
         self.total += gained
+        self.pct_total += pct_gained
         self.last_t = t
         self.samples.append((t, self.total))
+        self.pct_samples.append((t, self.pct_total))
         self.sample_t.append(t)
 
     def _accept(self, t, exp, pct, gained, kind, new_level=False):
+        pct_gained = pct - self.pct if self.pct is not None else 0.0
         if new_level:
             self.req_lo, self.req_hi = 0.0, float("inf")
+            pct_gained += 100
+        elif kind == "resync":
+            pct_gained = max(0.0, pct_gained) if gained else 0.0
         self.exp, self.pct = exp, pct
         self._narrow(exp, pct)
         self.pending = None
-        self._record(t, gained)
+        self._record(t, gained, pct_gained)
         return Status(kind, gained)
 
     def _classify(self, t, exp, pct):
@@ -159,14 +167,15 @@ class ExpState:
         return Status("rejected", 0, reason)
 
     # ---- stats -----------------------------------------------------------------
-    def _total_at(self, t):
+    def _total_at(self, t, percent=False):
         """Cumulative total at time t (last sample at or before t)."""
         i = bisect_right(self.sample_t, t)
-        return self.samples[i - 1][1] if i else None
+        return (self.pct_samples if percent else self.samples)[i - 1][1] if i else None
 
-    def window_stats(self, now):
-        """List of (label, gained, per_min) for rolling windows + session."""
+    def window_stats(self, now, percent=False):
+        """List of (label, gained, per_min) for rolling windows + session, in EXP or in % of a level."""
         out = []
+        total = self.pct_total if percent else self.total
         if self.start_t is None:
             return [(lab, 0, 0.0) for lab, _ in WINDOWS] + [("Session", 0, 0.0)]
         for label, w in WINDOWS:
@@ -174,13 +183,11 @@ class ExpState:
             if since <= self.start_t:
                 base, span = 0, max(1.0, now - self.start_t)
             else:
-                base = self._total_at(since)
-                if base is None:
-                    base = self.samples[0][1] if self.samples else 0
+                base = self._total_at(since, percent) or 0
                 span = w
-            gained = self.total - base
+            gained = total - base
             out.append((label, gained, gained / span * 60.0))
-        out.append(("Session", self.total, self.total / max(1.0, self.active) * 60.0))
+        out.append(("Session", total, total / max(1.0, self.active) * 60.0))
         return out
 
     def rate_per_min(self, now, window=300):
@@ -197,18 +204,18 @@ class ExpState:
             return None
         return max(0.0, req - self.exp) / rate * 60.0
 
-    def graph(self, now, span=GRAPH_SPAN, bucket=BUCKET):
-        """EXP/min per bucket, oldest first, covering min(span, session length)."""
+    def graph(self, now, span=GRAPH_SPAN, bucket=BUCKET, percent=False):
+        """EXP/min (or %/min) per bucket, oldest first, covering min(span, session length)."""
         if self.start_t is None:
             return []
         start = max(self.start_t, now - span)
         n = max(1, int((now - start) // bucket) + 1)
         edges = [now - (n - i) * bucket for i in range(n + 1)]
         vals = []
-        prev = self._total_at(edges[0])
+        prev = self._total_at(edges[0], percent)
         prev = 0 if prev is None else prev
         for e in edges[1:]:
-            cur = self._total_at(e)
+            cur = self._total_at(e, percent)
             cur = prev if cur is None else cur
             vals.append(max(0, cur - prev) / bucket * 60.0)
             prev = cur
@@ -249,4 +256,6 @@ class ExpState:
             "start_pct": self.first[1] if self.first else None,
             "end_exp": self.exp,
             "end_pct": self.pct,
+            "pct_gained": round(self.pct_total, 2),
+            "pct_per_hr": round(self.pct_total / max(1.0, self.active) * 3600.0, 2),
         }
