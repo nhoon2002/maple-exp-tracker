@@ -108,8 +108,8 @@ class TestPercent(unittest.TestCase):
             tr = session.Tracker(2)
             tr.spot = "Henesys"
             tr.start_session()
-            tr.state.update(0, 50_000, 50.0)
-            tr.state.update(2, 50_100, 50.1)
+            tr.record(0, 50_000, 50.0)
+            tr.record(2, 50_100, 50.1)
             s = tr.end_session()
             self.assertAlmostEqual(s["pct_gained"], 0.1)
             with open(index, newline="", encoding="utf-8") as f:
@@ -163,12 +163,85 @@ class TestMapNameDoesNotHoldUpReadings(unittest.TestCase):
 
     def test_late_name_is_not_put_on_another_session(self):
         self.tr.start_session()
-        started = self.tr.started_at
+        request = self.tr.name_request
         self.tr.end_session()
         self.release_name.set()
         self.tr.wid = 1
-        self.tr.detect_spot(started)
+        self.tr.detect_spot(request)
         self.assertEqual(self.tr.spot, "Old map")
+
+
+class TestSessionStartsWithFirstExp(unittest.TestCase):
+    def setUp(self):
+        import session
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = d.name
+        p = mock.patch.object(session, "SESSIONS_DIR", d.name)
+        p.start()
+        self.addCleanup(p.stop)
+        self.tr = session.Tracker(2)
+        self.tr.start_session()
+        self.addCleanup(self.tr.end_session)
+
+    def test_waits_for_the_first_gain(self):
+        tr = self.tr
+        tr.record(1000, 50_000, 50.0)
+        tr.record(1300, 50_000, 50.0)
+        self.assertTrue(tr.waiting)
+        self.assertIsNone(tr.elapsed())
+        self.assertEqual(os.listdir(self.dir), [])
+        tr.record(1600, 50_100, 50.1)  # 10 minutes after Start session
+        self.assertFalse(tr.waiting)
+        self.assertEqual(tr.started_at, 1598)  # one reading earlier, when that EXP was being earned
+        self.assertEqual(tr.state.total, 100)
+        self.assertAlmostEqual(tr.state.pct_total, 0.1)
+        tr.record(1628, 50_200, 50.2)
+        s = tr.end_session()
+        self.assertEqual((s["exp_gained"], s["active_s"], s["start_exp"]), (200, 30, 50_000))
+        self.assertEqual(s["exp_per_min"], 400)
+        with open(os.path.join(self.dir, s["log"]), encoding="utf-8") as f:
+            self.assertEqual([r["session_total"] for r in csv.DictReader(f)], ["0", "100", "200"])
+
+    def test_ending_before_any_exp_saves_nothing(self):
+        self.tr.record(1000, 50_000, 50.0)
+        self.assertIsNone(self.tr.end_session())
+        self.assertFalse(self.tr.running or self.tr.waiting)
+        self.assertIsNone(self.tr.ended_at)  # back to "not started", not a frozen empty session
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_death_while_waiting_is_not_counted(self):
+        self.tr.record(1000, 50_000, 50.0)
+        self.tr.record(1002, 45_000, 45.0)
+        self.assertTrue(self.tr.waiting)
+        self.tr.record(1004, 45_100, 45.1)
+        self.assertEqual((self.tr.state.total, self.tr.state.losses), (100, 0))
+
+    def test_label_typed_while_waiting_is_kept(self):
+        import session
+        self.tr.set_spot("My spot")
+        self.tr.wid = 1
+        with mock.patch.object(session.capture, "capture_map_title", return_value=object(), create=True), \
+                mock.patch.object(session.ocr, "read_map_name", return_value="Henesys"):
+            self.tr.detect_spot(self.tr.name_request)  # one that was already on its way
+            self.tr.record(1000, 50_000, 50.0)
+            self.tr.record(1002, 50_100, 50.1)
+            time.sleep(0.1)
+        self.assertEqual(self.tr.spot, "My spot")
+
+    def test_reading_that_arrives_after_end_is_ignored(self):
+        self.tr.record(1000, 50_000, 50.0)
+        self.tr.record(1002, 50_100, 50.1)
+        self.tr.end_session()
+        self.tr.record(1004, 50_200, 50.2)
+        self.assertEqual(self.tr.state.total, 100)
+
+    def test_first_gain_can_be_a_level_up(self):
+        self.tr.record(1000, 99_900, 99.9)
+        self.tr.record(1002, 100, 0.08)
+        self.assertFalse(self.tr.waiting)
+        self.assertEqual(self.tr.state.levelups, 1)
+        self.assertAlmostEqual(self.tr.state.pct_total, 0.18)
 
 
 if __name__ == "__main__":

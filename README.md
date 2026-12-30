@@ -6,7 +6,7 @@ It reads the `EXP 58,130 [17.93%]` number from the game's bottom bar every 2 sec
 
 - **EXP gained and EXP/min and EXP/hr** over the last 1, 5, 10 and 30 minutes, the last hour, and the whole session.
 - **EXP or % of a level.** Press the **EXP** button under the overlay to switch the table and graph to percent, such as 1.08%/min and 64.83%/hr. Going from 98% to 3% of the next level counts as 5%.
-- **A session timer** in the top-right corner. It starts when you press **Start session** and freezes when you end it. It shows "idle" while you're not gaining EXP.
+- **A session timer** in the top-right corner. It starts with your first EXP after you press **Start session**, and freezes when you end it. It shows "idle" while you're not gaining EXP.
 - **Time to next level**, based on your last 5 minutes.
 - **Your current EXP out of the EXP needed for this level**, with a progress bar.
 - **A rate graph**: EXP/min every 30 seconds over the last hour.
@@ -26,7 +26,7 @@ For Macs with Apple Silicon (M1 or newer). You don't need Python or Terminal. On
 3. It asks for Screen Recording permission, which it needs to read the EXP number. Click **Open System Settings**, turn on **EXP Tracker** under **Screen & System Audio Recording**, then quit and open the app again.
 4. Open MapleStory in **windowed mode** and click into it. The overlay appears at the top right.
 
-The overlay only shows while the game is in front. Click the Dock icon to check that the tracker is running. Quit from the Dock, or with **⋯ → Quit EXP Tracker**.
+The overlay only shows while the game is in front. A short message says so when the app opens; tick **Don't show this at startup** to stop it. Click the Dock icon at any time to check that the tracker is running. Quit from the Dock, or with **⋯ → Quit EXP Tracker**.
 
 ### Updating
 
@@ -135,7 +135,7 @@ Open **EXP Tracker** like any other app. If you run it from source on a Mac, use
 
 Then click into MapleStory and the overlay appears in the top-right corner of the game window.
 
-**Nothing is counted until you press Start session.** Before that, the overlay shows **NOT STARTED** with your current EXP and level progress, but it doesn't count or log anything. This means opening the tracker before you get to your farming spot won't skew your rates.
+**Nothing is counted until you press Start session and gain some EXP.** After you press it, the overlay shows **WAITING FOR EXP**, and the timer, rates and log begin with your first kill. Before you press it, the overlay shows **NOT STARTED** with your current EXP and level progress, but it doesn't count or log anything. This means opening the tracker before you get to your farming spot won't skew your rates.
 
 ### Controls
 
@@ -143,7 +143,7 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 
 | Control | What it does |
 |---|---|
-| **Start session** | Starts a new session. Counting and logging begin with the next EXP reading. On the Mac, the spot label is set automatically to the current map, read from the minimap title (e.g. "The Burnt Land III"). |
+| **Start session** | Starts a new session. The timer, counting and logging begin when you first gain EXP. On the Mac, the spot label is set automatically to the map you're on, and checked again at your first EXP. It's read from the minimap title (e.g. "The Burnt Land III"). |
 | **End session** | Shown in place of **Start session** while a session is running. It stops counting, freezes the overlay on the final numbers (marked **SESSION ENDED**) and saves a summary. The button then goes back to **Start session**. |
 | **EXP** / **%** | Switches the table and graph between EXP and % of a level. The Mac app remembers your choice. Also **⋯ → Show as % of level**. Mac only for now. |
 | **Update** | Only shown when a new version is out. Shows what's new, with a link to download it. **⋯ → Check for updates…** checks right away. Mac only. |
@@ -151,6 +151,7 @@ Under the overlay there's a small button bar. It's the only part that takes clic
 | **⋯ → Overlay position** | Top right, Top left (under the minimap), Top center or Bottom right. |
 | **⋯ → Opacity** | 100% / 80% / 60% / 40% / 25%, so you can see the game through the panel. |
 | **⋯ → Set spot label…** | Sets the label by hand. It's shown on the overlay and saved with the session. On the Mac it overrides the automatic map name, and the next **Start session** detects the map again. |
+| **⋯ → Show summary when a session ends** | Turns the popup after **End session** on or off (Mac only). Sessions are saved either way, and sessions with no EXP never show it. |
 | **⋯ → Restart session (don't save)** | While a session is running, it throws the session away and starts counting again from zero. Otherwise it clears the frozen stats from the last session. |
 | **⋯ → Open sessions folder** | Opens `sessions/` in Finder. |
 | **⋯ → Quit EXP Tracker** | Saves the running session (if there is one and it gained any EXP), then quits. Ctrl-C in a terminal does the same. |

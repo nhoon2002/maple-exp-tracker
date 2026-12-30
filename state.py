@@ -166,6 +166,15 @@ class ExpState:
         reason = "inconsistent with level" if not consistent else f"jump {delta:+,}"
         return Status("rejected", 0, reason)
 
+    def begin_at(self, t0):
+        """Move the start of the session to t0, just before the gain that was read last. Used when
+        nothing was earned before it, so the time spent waiting doesn't count."""
+        self.start_t = t0
+        self.samples = [(t0, 0), (self.last_t, self.total)]
+        self.pct_samples = [(t0, 0.0), (self.last_t, self.pct_total)]
+        self.sample_t = [t0, self.last_t]
+        self.active = self.last_t - t0
+
     # ---- stats -----------------------------------------------------------------
     def _total_at(self, t, percent=False):
         """Cumulative total at time t (last sample at or before t)."""

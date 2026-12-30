@@ -95,7 +95,7 @@ class StatsWindow(QWidget):
             exp, pct, req = st.exp, st.pct, st.req
             rows = st.window_stats(now)
             ttl = st.time_to_level(now) if running else None
-            graph = st.graph(now)
+            graph = [] if tr.waiting else st.graph(now)
             idle, levelups, losses = st.idle, st.levelups, st.losses
             if not running and tr.preview:  # live EXP even when no session is counting
                 exp, pct = tr.preview
@@ -109,8 +109,8 @@ class StatsWindow(QWidget):
         self._box(p, pad, y + 5, 8, 8, STATUS_COLORS.get(tr.status, C_DIM) if running else C_DIM, 4)
         title = tr.spot or "EXP TRACKER"
         self._text(p, title if len(title) <= 22 else title[:21] + "…", pad + 14, y, 11, C_ACCENT, bold=True)
-        if not_started:
-            self._text(p, "NOT STARTED", W - pad, y + 1, 10, C_DIM, bold=True, right=True)
+        if not_started or tr.waiting:
+            self._text(p, "WAITING FOR EXP" if tr.waiting else "NOT STARTED", W - pad, y + 1, 10, C_DIM, bold=True, right=True)
         else:
             width = self._text(p, fmt_clock(tr.elapsed() or 0), W - pad, y, 12, C_ENDED if ended else C_TEXT,
                                bold=True, right=True)
@@ -168,7 +168,7 @@ class StatsWindow(QWidget):
             p.strokePath(line_path, QPen(C_EXP, 1.5))
             self._text(p, f"peak {fmt_short(top)}/min", pad + 3, y, 9, C_DIM)
         else:
-            hint = "press Start session to begin" if not_started else "rate graph fills in every 30s"
+            hint = "press Start session to begin" if not_started else "starts with your first EXP" if tr.waiting else "rate graph fills in every 30s"
             self._text(p, hint, pad + 4, y + gh / 2 - 6, 9, C_DIM)
         minutes = min(60, max(1, len(graph) // 2))
         self._text(p, f"EXP/min · last {minutes} min   ▲{levelups}  ☠{losses}", pad, y + gh + 2, 9, C_DIM)
@@ -292,7 +292,7 @@ class Controller:
         text, ok = QInputDialog.getText(None, "Farming spot label", "Shown on the overlay and saved with the session.",
                                         text=self.tracker.spot, flags=Qt.WindowStaysOnTopHint)
         if ok:
-            self.tracker.spot = text.strip()
+            self.tracker.set_spot(text.strip())
             self._remember("spot", self.tracker.spot)
         self._refocus_game()
 
@@ -316,7 +316,7 @@ class Controller:
 
     def show_summary(self, s):
         if not s:
-            title, body = "Session ended", "No EXP readings were recorded, so nothing was saved."
+            title, body = "Session ended", "No EXP was gained, so nothing was saved."
         else:
             best = s["best_5min_exp_per_min"]
             title = "Session saved" + (f" — {s['spot']}" if s["spot"] else "")

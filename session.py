@@ -11,7 +11,7 @@ from datetime import datetime
 import capture
 import ocr
 from paths import data_dir
-from state import ExpState
+from state import ExpState, Status
 
 DATA_DIR = data_dir()
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
@@ -118,12 +118,15 @@ class Tracker:
         self._csv = None
         self._csv_writer = None
         self._stop = threading.Event()
-        # Sessions only start when the user presses "Start session". Until then (and after
-        # "End session") the HUD is still read so the overlay can show current EXP, but nothing
-        # is counted or logged.
-        self.running = False
-        self.started_at = None       # when Start session was pressed (session timer)
+        # Sessions only start when the user presses "Start session" and then gains EXP. Until then
+        # (and after "End session") the HUD is still read so the overlay can show current EXP, but
+        # nothing is counted or logged.
+        self.running = False         # Start session was pressed
+        self.waiting = False         # ...but no EXP has been gained yet
+        self.started_at = None       # when the first EXP was gained (session timer)
         self._detect_map = False     # read the map name from the minimap on the next tick
+        self.spot_by_hand = False    # the label was typed during this session: don't replace it
+        self.name_request = 0        # only the newest map name lookup may set the label
         self.on_spot_change = None   # callback(name) when the spot label is auto-detected
         self.ended_at = None         # when the last session ended (overlay shows its frozen stats)
         self.preview = None          # (exp, pct) latest reading while not running
@@ -142,16 +145,17 @@ class Tracker:
         self._csv.flush()
 
     def start_session(self):
-        """Start a fresh session: counting and logging begin now."""
+        """Get ready for a fresh session: counting and logging begin with the first EXP gain."""
         with self.lock:
             self.state.reset()
             self._last_bytes = None  # take the first reading right away
-            self.started_at = time.time()
-            self.ended_at = None
+            self._close_csv()
+            self.csv_path = None
+            self.started_at = self.ended_at = None
             self.last_summary = None
+            self.spot_by_hand = False
             self._detect_map = True  # label the session with the current map
-            self._new_csv()
-            self.running = True
+            self.running = self.waiting = True
 
     def reset(self):
         """Discard the running session (nothing saved) and keep counting from zero.
@@ -173,12 +177,13 @@ class Tracker:
             if not self.running:
                 return self.last_summary
             self.running = False
+            if self.waiting:  # never gained any EXP: nothing worth saving
+                self.waiting = False
+                self.state.reset()
+                self.last_summary = None
+                return None
             self.ended_at = time.time()
             st = self.state
-            if st.start_t is None:  # never got a reading: nothing worth saving
-                self.last_summary = None
-                self._close_csv()
-                return None
             summary = st.summary(self.ended_at)
         summary = {
             "spot": self.spot,
@@ -209,22 +214,60 @@ class Tracker:
             self._csv.close()
         self._csv = self._csv_writer = None
 
-    def detect_spot(self, started_at):
-        """Set the spot label from the minimap title, for the session started at `started_at`.
+    def detect_spot(self, request):
+        """Set the spot label from the minimap title, unless a newer request was made meanwhile.
         Keeps the old label if it can't be read. Runs in its own thread: the first text recognition
         after installing can take a minute, and EXP readings mustn't wait for it."""
         if not self.wid:
             return None
         img = capture.capture_map_title(self.wid)
         name = ocr.read_map_name(img) if img is not None else None
-        if name and self.running and self.started_at == started_at:
+        if name and self.running and self.name_request == request and not self.spot_by_hand:
             self.spot = name
             if self.on_spot_change:
                 self.on_spot_change(name)
         return name
 
+    def set_spot(self, name):
+        """Label typed by the user. It wins over the map name until the next Start session."""
+        self.spot = name
+        self.spot_by_hand = True
+
+    def _look_up_map(self):
+        self.name_request += 1
+        threading.Thread(target=self.detect_spot, args=(self.name_request,), daemon=True).start()
+
+    def record(self, now, exp, pct):
+        """Count one reading of the running session, and log it. Returns its Status."""
+        with self.lock:
+            if not self.running:  # ended while this was being read
+                return Status("ok")
+            before = (self.state.exp, self.state.pct)
+            st = self.state.update(now, exp, pct)
+            if self.waiting:
+                if st.kind in ("loss", "resync"):  # died, or the first reading was wrong: start from here
+                    self.state.reset()
+                    self.state.update(now, exp, pct)
+                if st.kind not in ("ok", "levelup") or st.gained <= 0:
+                    return st
+                # The first EXP. It was earned since the previous look at the screen.
+                self.waiting = False
+                self.started_at = now - self.interval
+                self.state.begin_at(self.started_at)
+                self._new_csv()
+                self._log(self.started_at, *before, "baseline", 0, 0)
+                if self.wid:
+                    self._look_up_map()  # they may have pressed Start session on another map
+            self._log(now, exp, pct, st.kind, st.gained, self.state.total)
+        return st
+
+    def _log(self, t, exp, pct, kind, gained, total):
+        self._csv_writer.writerow([datetime.fromtimestamp(t).isoformat(timespec="seconds"), exp, pct,
+                                   kind, gained, total, self.spot])
+        self._csv.flush()
+
     def elapsed(self):
-        """Seconds since Start session (frozen at End session), or None if no session."""
+        """Seconds since the first EXP gain (frozen at End session), or None if there's been none."""
         if self.started_at is None:
             return None
         return (time.time() if self.running else (self.ended_at or time.time())) - self.started_at
@@ -257,7 +300,7 @@ class Tracker:
         self.wid, _, onscreen, self.pid = found
         if self._detect_map:
             self._detect_map = False
-            threading.Thread(target=self.detect_spot, args=(self.started_at,), daemon=True).start()
+            self._look_up_map()
         hud = capture.capture_hud(self.wid)
         if hud is None:
             self.status, self.status_detail = "nowindow", CAPTURE_FAILED
@@ -278,13 +321,9 @@ class Tracker:
                 self.preview = (r.exp, r.pct)
                 self.status, self.status_detail = "ok", r.text
                 return
-            st = self.state.update(now, r.exp, r.pct)
-            total = self.state.total
+        st = self.record(now, r.exp, r.pct)
         if st.kind == "rejected":
             self.status, self.status_detail = "rejected", f"ignored {r.text}: {st.reason}"
             self._last_bytes = None  # re-read next tick even if unchanged
         else:
             self.status, self.status_detail = "ok", r.text
-        self._csv_writer.writerow([datetime.fromtimestamp(now).isoformat(timespec="seconds"), r.exp, r.pct,
-                                   st.kind, st.gained, total, self.spot])
-        self._csv.flush()

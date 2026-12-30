@@ -136,7 +136,7 @@ class TestEndSession(unittest.TestCase):
             tr.spot = "Evil Eye IV"
             tr.start_session()
             for i, e in enumerate(range(10_000, 11_000, 100)):
-                tr.state.update(i * 2, e, pct_of(e))
+                tr.record(i * 2, e, pct_of(e))
             s = tr.end_session()
             self.assertFalse(tr.active)
             self.assertEqual(s["exp_gained"], 900)
@@ -199,6 +199,9 @@ class TestEndSession(unittest.TestCase):
             self.assertIsNone(tr.elapsed())                      # no timer before Start
             with mock.patch.object(session.time, "time", return_value=1000.0):
                 tr.start_session()
+            self.assertIsNone(tr.elapsed())                      # nor before the first EXP
+            tr.record(1000, 10_000, pct_of(10_000))
+            tr.record(1002, 10_100, pct_of(10_100))              # clock starts one reading back
             with mock.patch.object(session.time, "time", return_value=1754.0):
                 self.assertEqual(tr.elapsed(), 754.0)             # counting up
                 tr.end_session()
@@ -223,7 +226,8 @@ class TestEndSession(unittest.TestCase):
             tr = session.Tracker(2)
             tr.spot = "개미굴"
             tr.start_session()
-            tr.state.update(0, 10_000, pct_of(10_000))
+            tr.record(0, 10_000, pct_of(10_000))
+            tr.record(2, 10_100, pct_of(10_100))
             tr.end_session()
             with real(os.path.join(d, "summary.csv"), encoding="utf-8") as f:
                 self.assertIn("개미굴", f.read())

@@ -201,10 +201,11 @@ class TestOverlay(unittest.TestCase):
         tr.status, tr.preview = "ok", (156_988, 48.42)
         shots["not_started"] = self.ctl.stats.grab()
         tr.start_session()
-        tr.spot, tr.started_at = "Ant Tunnel I", t0
+        tr.spot = "Ant Tunnel I"
+        shots["waiting"] = self.ctl.stats.grab()
         for i in range(0, 900, 2):
             exp = 156_988 + i * (5 if i < 400 else 8)
-            tr.state.update(t0 + i, exp, int(exp / 324_221 * 10_000) / 100)
+            tr.record(t0 + i, exp, int(exp / 324_221 * 10_000) / 100)
         shots["running"] = self.ctl.stats.grab()
         tr.end_session()
         shots["ended"] = self.ctl.stats.grab()
@@ -218,7 +219,7 @@ class TestOverlay(unittest.TestCase):
             seen.add(bytes(img.constBits()))
             if out:
                 pix.save(os.path.join(out, name + ".png"))
-        self.assertEqual(len(seen), 4)
+        self.assertEqual(len(seen), 5)
 
 
 @unittest.skipUnless(ON_WINDOWS, "needs Windows")

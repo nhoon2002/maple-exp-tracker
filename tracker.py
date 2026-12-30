@@ -125,7 +125,7 @@ class OverlayView(NSView):
             exp, pct, req = st.exp, st.pct, st.req
             rows = st.window_stats(now, self.percent)
             ttl = st.time_to_level(now) if running else None
-            graph = st.graph(now, percent=self.percent)
+            graph = [] if tr.waiting else st.graph(now, percent=self.percent)
             idle, levelups, losses = st.idle, st.levelups, st.losses
             if not running and tr.preview:  # live EXP even when no session is counting
                 exp, pct = tr.preview
@@ -143,8 +143,8 @@ class OverlayView(NSView):
             title = title[:21] + "…"
         draw_text(title, pad + 14, y, _attrs(11, C_ACCENT, 0.6, mono=False))
         elapsed = tr.elapsed()
-        if not_started:
-            draw_text("NOT STARTED", W - pad, y + 1, _attrs(10, C_DIM, 0.6, mono=False), right=True)
+        if not_started or tr.waiting:
+            draw_text("WAITING FOR EXP" if tr.waiting else "NOT STARTED", W - pad, y + 1, _attrs(10, C_DIM, 0.6, mono=False), right=True)
         else:
             # session timer: counts up while running, frozen once ended
             clock = fmt_clock(elapsed or 0)
@@ -226,7 +226,7 @@ class OverlayView(NSView):
             path.stroke()
             draw_text(f"peak {fmt(mx)}/min", gx0 + 3, y + 1, _attrs(9, C_DIM))
         else:
-            hint = "press Start session to begin" if not_started else "rate graph fills in every 30s"
+            hint = "press Start session to begin" if not_started else "starts with your first EXP" if tr.waiting else "rate graph fills in every 30s"
             draw_text(hint, gx0 + 4, y + gh / 2 - 6, _attrs(9, C_DIM, mono=False))
         y += gh + 4
         foot = f"{'%' if self.percent else 'EXP'}/min · last {min(60, max(1, len(graph) // 2))} min   ▲{levelups}  ☠{losses}"
@@ -391,6 +391,8 @@ class Controller(NSObject):
         menu.addItem_(NSMenuItem.separatorItem())
         self.end_item = self._item(menu, "Start session", "endOrStart:")
         self._item(menu, "Restart session (don't save)", "resetSession:")
+        self.summary_item = self._item(menu, "Show summary when a session ends", "toggleSummary:")
+        self.summary_item.setState_(1 if self.settings.get("show_summary", True) else 0)
         self._item(menu, "Open sessions folder", "openSessions:")
         menu.addItem_(NSMenuItem.separatorItem())
         self._item(menu, "Check for updates…", "checkForUpdates:")
@@ -442,7 +444,10 @@ class Controller(NSObject):
             ok = NSButton.buttonWithTitle_target_action_("OK", win, "performClose:")
             ok.setFrame_(NSMakeRect(w - 100, 12, 84, 30))
             ok.setKeyEquivalent_("\r")
-            for v in (head, self.status_text, ok):
+            quiet = NSButton.checkboxWithTitle_target_action_("Don't show this at startup", self, "toggleWelcome:")
+            quiet.setState_(0 if self.settings.get("show_welcome", True) else 1)
+            quiet.setFrame_(NSMakeRect(20, 16, 230, 20))
+            for v in (head, self.status_text, quiet, ok):
                 win.contentView().addSubview_(v)
             win.center()
             self.status_window = win
@@ -453,6 +458,10 @@ class Controller(NSObject):
             "The overlay appears on the game window.")
         NSApp.activateIgnoringOtherApps_(True)
         self.status_window.makeKeyAndOrderFront_(None)
+
+    def toggleWelcome_(self, sender):
+        self.settings["show_welcome"] = not sender.state()
+        save_settings(self.settings)
 
     # --- updates
     @objc.python_method
@@ -566,7 +575,7 @@ class Controller(NSObject):
         NSApp.activateIgnoringOtherApps_(True)
         alert.window().setInitialFirstResponder_(field)
         if alert.runModal() == 1000:
-            self.tracker.spot = str(field.stringValue()).strip()
+            self.tracker.set_spot(str(field.stringValue()).strip())
             self.settings["spot"] = self.tracker.spot
             save_settings(self.settings)
         self._reactivate_game()
@@ -586,26 +595,39 @@ class Controller(NSObject):
 
     @objc.python_method
     def _show_summary(self, s):
+        # Nothing gained: nothing to say. The overlay goes back to NOT STARTED.
+        if not s or not self.settings.get("show_summary", True):
+            return
         alert = NSAlert.alloc().init()
-        if not s:
-            alert.setMessageText_("Session ended")
-            alert.setInformativeText_("No EXP readings were recorded, so nothing was saved.")
-        else:
-            best = s["best_5min_exp_per_min"]
-            alert.setMessageText_("Session saved" + (f" — {s['spot']}" if s["spot"] else ""))
-            alert.setInformativeText_(
-                f"Duration: {fmt_dur(s['duration_s'])}  (active {fmt_dur(s['active_s'])})\n"
-                f"EXP gained: {fmt_int(s['exp_gained'])}  ({fmt_pct(s['pct_gained'])})\n"
-                f"Average: {fmt_int(s['exp_per_min'])}/min · {fmt_int(s['exp_per_hr'])}/hr  ({fmt_pct(s['pct_per_hr'])}/hr)\n"
-                + (f"Best 5 min: {fmt_int(best)}/min\n" if best is not None else "")
-                + f"Level-ups: {s['levelups']}   Deaths: {s['deaths']}\n\n"
-                f"Saved to sessions/{os.path.splitext(s['log'])[0]}.json and sessions/summary.csv")
+        best = s["best_5min_exp_per_min"]
+        alert.setMessageText_("Session saved" + (f" — {s['spot']}" if s["spot"] else ""))
+        alert.setInformativeText_(
+            f"Duration: {fmt_dur(s['duration_s'])}  (active {fmt_dur(s['active_s'])})\n"
+            f"EXP gained: {fmt_int(s['exp_gained'])}  ({fmt_pct(s['pct_gained'])})\n"
+            f"Average: {fmt_int(s['exp_per_min'])}/min · {fmt_int(s['exp_per_hr'])}/hr  ({fmt_pct(s['pct_per_hr'])}/hr)\n"
+            + (f"Best 5 min: {fmt_int(best)}/min\n" if best is not None else "")
+            + f"Level-ups: {s['levelups']}   Deaths: {s['deaths']}\n\n"
+            f"Saved to sessions/{os.path.splitext(s['log'])[0]}.json and sessions/summary.csv")
         alert.addButtonWithTitle_("OK")
         alert.addButtonWithTitle_("Open sessions folder")
+        alert.setShowsSuppressionButton_(True)
+        alert.suppressionButton().setTitle_("Don't show this again")
         NSApp.activateIgnoringOtherApps_(True)
-        if alert.runModal() == 1001:
+        choice = alert.runModal()
+        if alert.suppressionButton().state():
+            self._set_show_summary(False)
+        if choice == 1001:
             self.openSessions_(None)
         self._reactivate_game()
+
+    def toggleSummary_(self, sender):
+        self._set_show_summary(not self.settings.get("show_summary", True))
+
+    @objc.python_method
+    def _set_show_summary(self, on):
+        self.settings["show_summary"] = on
+        save_settings(self.settings)
+        self.summary_item.setState_(1 if on else 0)
 
     def openSessions_(self, sender):
         os.makedirs(SESSIONS_DIR, exist_ok=True)
@@ -794,7 +816,8 @@ def main():
         # Get macOS's text recognition ready now, so the first map name doesn't take a minute.
         from PIL import Image
         threading.Thread(target=lambda: ocr.vision_text(Image.new("RGB", (64, 32), "white")), daemon=True).start()
-        ctl.show_status()
+        if ctl.settings.get("show_welcome", True):
+            ctl.show_status()
         ctl.start_update_checks()
     print("EXP tracker running. Use the buttons under the overlay (or the 'EXP' menu-bar item). Ctrl-C to quit.")
     AppHelper.runEventLoop()
